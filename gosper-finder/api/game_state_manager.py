@@ -42,7 +42,7 @@ class GameStateManager:
 
 	# Returns [], the newest valid choosable segments given the Coords c
 	def load_valid_next_options(self, c):
-		return self.generator_flag_graph.get_in_play_adjacent_segments(c)
+		return self.generator_flag_graph.get_in_play_adjacent_segments(c, set())
 
 
 
@@ -52,8 +52,6 @@ class GameStateManager:
 	# This algorithm defines a continuous path from start_coords to an acceptable end_coord made up of segments 
 	# where every flag contributes exactly one segment.
 	def auto_solve(self):
-		# curr_coords = self.start_corner_coords 
-		# segment = None
 
 		path_not_found = True
 		surpressed_segments = set()
@@ -67,10 +65,11 @@ class GameStateManager:
 
 		while path_not_found is True:
 
-			next_options = self.generator_flag_graph.get_in_play_adjacent_segments_list(possible_forward_coords) 
-			# if (len(self.selected_path_stack) > 0):
-			# 	next_options = [item for item in next_options if self.filter_helper(item, last_known_coord[-1])]  
-			next_options = [item for item in next_options if item not in surpressed_segments]   # branch prevention filter
+			next_options = self.generator_flag_graph.get_in_play_adjacent_segments_list(possible_forward_coords, surpressed_segments) 
+
+			if len(self.selected_path_stack) > 15:
+				print("doing ok")
+
 			prev_segment = None
 		
 			if len(next_options) == 0:
@@ -80,12 +79,9 @@ class GameStateManager:
 				prev_curr = last_known_coord.pop()
 
 				self.handle_segment_unchoosing(invalidating_coords_to_segments, surpressed_segments, prev_segment.get_all_coords(), prev_segment)
-				self.generator_flag_graph.get_in_play_adjacent_segments(prev_curr)
+				self.generator_flag_graph.get_in_play_adjacent_segments(prev_curr, surpressed_segments)
 
-				next_options = self.generator_flag_graph.get_in_play_adjacent_segments(prev_curr)
-				# if (len(self.selected_path_stack) > 0):
-				# 	next_options = [item for item in next_options if self.filter_helper(item, last_known_coord[-1])]  
-				next_options = [item for item in next_options if item not in surpressed_segments]
+				next_options = self.generator_flag_graph.get_in_play_adjacent_segments(prev_curr, surpressed_segments)
  
 				while self.find_next(next_options, prev_segment) is None and len(self.selected_path_stack) > 0:
 					prev_segment = self.selected_path_stack.pop()
@@ -95,35 +91,26 @@ class GameStateManager:
 						prev_curr = last_known_coord.pop()
 					self.handle_segment_unchoosing(invalidating_coords_to_segments, surpressed_segments, prev_segment.get_all_coords(), prev_segment) 
 
-					next_options = self.generator_flag_graph.get_in_play_adjacent_segments(prev_curr)
-					# if (len(self.selected_path_stack) > 0):
-					# 	next_options = [item for item in next_options if self.filter_helper(item, last_known_coord[-1])]  
-					next_options = [item for item in next_options if item not in surpressed_segments]
+					next_options = self.generator_flag_graph.get_in_play_adjacent_segments(prev_curr, surpressed_segments)
 					
 
 			# choose segment
 
 			segment = self.find_next(next_options, prev_segment)
 
-			possible_branch_coords = []
-			# inital case: start from start lol
-			if len(last_known_coord) == 0:
+			if len(self.selected_path_stack) == 0:
 				last_known_coord.append(self.start_corner_coords)
-
-			# midway case: add the coord that's "in-path", not out to the side
-			if len(self.selected_path_stack) > 0:
+			else:
 				last_known_coord.append(self.selected_path_stack[-1].shared_coord(segment))
-				possible_branch_coords.append(self.selected_path_stack[-1].shared_coord(segment))
 
-			possible_branch_coords.append(last_known_coord[-1])
 			possible_forward_coords = segment.get_all_coords()
 			possible_forward_coords.remove(last_known_coord[-1]) 
 
 			self.selected_path_stack.append(segment)
-			self.handle_segment_choosing(invalidating_coords_to_segments, surpressed_segments, possible_branch_coords, segment) 
+			self.handle_segment_choosing(invalidating_coords_to_segments, surpressed_segments, [last_known_coord[-1]], segment) 
 
 			if len(self.selected_path_stack) == len(self.generator_flag_graph.get_all_flags()): 
-				# print("trying to end")
+				print("trying to end")
 				if self.generate_3D:
 					path_not_found = (not self.selected_path_stack[len(self.selected_path_stack) - 1].is_end_3D() or 
 						(last_known_coord[-1] in invalidating_coords_to_segments and len(invalidating_coords_to_segments[last_known_coord[-1]]) > 0))
@@ -134,13 +121,6 @@ class GameStateManager:
 		self.produce_l_system()
 		print("done")
 
-	
-	def filter_helper(self, item, last_known_coord):
-		# set(self.selected_path_stack[-1].get_all_coords().remove(last_known_coord[-1])).issuperset(item.get_all_coords())
-		# a bit of a mess
-		l = self.selected_path_stack[-1].get_all_coords()
-		l.remove(last_known_coord)
-		set(l).issuperset(item.get_all_coords())
 
 	def handle_segment_unchoosing(self, invalidating_coords_to_segments, surpressed_segments, possible_branch_coords, s):
 		# handle flag

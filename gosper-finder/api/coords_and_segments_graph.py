@@ -17,23 +17,23 @@ class CoordsAndSegmentsGraph:
     # l :: list of Coords 
     # o :: origin coord
     # Returns sorted [], all segments touching this coord which are "in play" AKA available to be selected.
-    def get_in_play_adjacent_segments_list(self, l):
+    def get_in_play_adjacent_segments_list(self, l, surpressed_segments):
         result = []
         for c in l:
             segments = self.adjDict[c]
             for s in segments:
-                if s.is_in_play == True:
+                if s.is_in_play == True and s not in surpressed_segments:
                     result.append(s)
         return sorted(result)
 
     # c :: Coords 
     # Returns sorted [], all segments touching this coord which are "in play" AKA available to be selected.
     # Note: sorted because manager's autosolve needs to avoid pre-explored paths. see autosolve
-    def get_in_play_adjacent_segments(self, c):
+    def get_in_play_adjacent_segments(self, c, surpressed_segments):
         result = []
         segments = self.adjDict[c]
         for s in segments:
-            if s.is_in_play == True:
+            if s.is_in_play == True and s not in surpressed_segments:
                 result.append(s)
         return sorted(result)
 

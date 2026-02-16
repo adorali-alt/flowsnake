@@ -18,11 +18,11 @@ class TestGraph3D(unittest.TestCase):
     def test_set_flag_in_play(self):
         generator_flag_graph = coords_and_segments_graph.CoordsAndSegmentsGraph(2, True)
 
-        actual = generator_flag_graph.get_in_play_adjacent_segments(coords.Coords(0, 0, 1))
+        actual = generator_flag_graph.get_in_play_adjacent_segments(coords.Coords(0, 0, 1), set())
         self.assertEqual(len(actual), 18, "mismatched value")
 
         # mimics the case of starting at (0, 0, 0) and choosing seg containing (0, 0, 1)
-        segment = generator_flag_graph.get_in_play_adjacent_segments(coords.Coords(0, 0, 1))[0]
+        segment = generator_flag_graph.get_in_play_adjacent_segments(coords.Coords(0, 0, 1), set())[0]
         generator_flag_graph.set_flag_in_play(segment, False)
 
         # flags attached to the chosen segment should be out of play
@@ -32,7 +32,7 @@ class TestGraph3D(unittest.TestCase):
             self.assertFalse(s.is_in_play, "segment still in play")
 
         # every other flag should still be returned        
-        actual = generator_flag_graph.get_in_play_adjacent_segments(coords.Coords(0, 0, 1))
+        actual = generator_flag_graph.get_in_play_adjacent_segments(coords.Coords(0, 0, 1), set())
         self.assertEqual(len(actual), 15, "mismatched value")
 
 
@@ -43,7 +43,7 @@ class TestGraph3D(unittest.TestCase):
         expected_segments = [[coords.Coords(-1, 0, 1), coords.Coords(0, 0, 1), coords.Coords(0, 0, 0)], 
         						[coords.Coords(0, 0, 0), coords.Coords(0, -1, 1), coords.Coords(0, 0, 1)],
         						[coords.Coords(0, 0, 0), coords.Coords(0, -1, 1), coords.Coords(-1, 0, 1)]]
-        segments = generator_flag_graph.get_in_play_adjacent_segments(coords.Coords(0, 0, 0))
+        segments = generator_flag_graph.get_in_play_adjacent_segments(coords.Coords(0, 0, 0), set())
         self.segment_endpoint_checker(expected_segments, segments)
 
         # middle case
@@ -56,7 +56,7 @@ class TestGraph3D(unittest.TestCase):
             [coords.Coords(1, -1, 2), coords.Coords(1, -1, 3), coords.Coords(0, 0, 2)], 
             [coords.Coords(0, -1, 3), coords.Coords(0, 0, 2), coords.Coords(1, -1, 3)], 
             [coords.Coords(1, -1, 3), coords.Coords(1, -1, 2), coords.Coords(0, -1, 3)]])
-        segments = generator_flag_graph.get_in_play_adjacent_segments(coords.Coords(0, 0, 1))
+        segments = generator_flag_graph.get_in_play_adjacent_segments(coords.Coords(0, 0, 1), set())
         # self.segment_endpoint_checker(expected_segments, segments)
 
 
@@ -108,7 +108,7 @@ class TestGraph3D(unittest.TestCase):
     # ^ 2D size 4 solution (~ 2203.028s)
 
     def test_auto_solve(self):
-        manager = game_state_manager.GameStateManager(3, False)
+        manager = game_state_manager.GameStateManager(0, True)
         manager.auto_solve()
 
 
