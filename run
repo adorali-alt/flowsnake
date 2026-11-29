@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Runner for the 3D Gosper-curve experiments in gemini-assisted-rendering/.
+# Usage: ./run help
+set -euo pipefail
+cd "$(dirname "$0")"
+
+BIN=gemini-assisted-rendering/main
+OUT=out
+GO=${GO:-go}
+
+usage() {
+	cat <<'EOF'
+./run <command> [extra flags]
+
+Space-filling curves on Escher's solid (Go, in gemini-assisted-rendering/).
+Viewer: the solid rotates on its own, scroll to zoom, close the window to quit.
+Outputs (.glb models, L-system text) go to out/.
+
+Commands
+  help            show this help
+  build           build the program (needs Go: brew install go, or GO=/path/to/go)
+  test            run the test suite
+  faces           face ribbon: each cell contributes one triangle, zero repeats (level 3)
+  sierpinski      space-filling line curve with in-cell recursion (level 3)
+  cells           48-cell face path chained by mirror images, plus its L-system
+  disphenoids     face path through the 48 disphenoids (mirror chain)
+  flags           the vertex/edge flag path (reports why it can't exist)
+  raw             pass every flag straight to the program (./run raw -h lists them all)
+
+Useful extra flags (later flags override the defaults)
+  -level N        refinement level (faces/sierpinski/cells); 4+ gets dense
+  -render MODE    faces only: faces | lines (through cell centers) | junctions
+  -opacity X      faces only: triangle opacity 0-1 (default 0.35)
+  -cycles N       faces only: repeat the rainbow N times along the curve
+  -table N        faces only: rule table 0-46655 (0 default, 1262 ranks most regular)
+  -check          print continuity / repeat / self-intersection checks per level
+  -png FILE       also save a snapshot of the line view
+  -headless       compute and export without opening a window
+
+Examples
+  ./run faces
+  ./run faces -render lines -level 4
+  ./run sierpinski -level 4 -check
+  ./run faces -headless -check -level 5
+EOF
+}
+
+build() {
+	if command -v "$GO" >/dev/null 2>&1; then
+		"$GO" build -o "$BIN" ./gemini-assisted-rendering
+	elif [[ -x $BIN ]]; then
+		echo "Go not found; using the existing $BIN" >&2
+	else
+		echo "Go is needed to build: brew install go (or set GO=/path/to/go)" >&2
+		exit 1
+	fi
+}
+
+run_model() {
+	local name=$1
+	shift
+	build
+	mkdir -p "$OUT"
+	"$BIN" -out "$OUT/$name.glb" -lsystem "$OUT/${name}_lsystem.txt" "$@"
+}
+
+cmd=${1:-help}
+[[ $# -gt 0 ]] && shift
+
+case $cmd in
+help | -h | --help) usage ;;
+build) build ;;
+test)
+	command -v "$GO" >/dev/null 2>&1 || { echo "Go is needed to run tests: brew install go (or set GO=/path/to/go)" >&2; exit 1; }
+	"$GO" test ./gemini-assisted-rendering "$@"
+	;;
+faces) run_model faces -model faces -level 3 "$@" ;;
+sierpinski) run_model sierpinski -model sierpinski -level 3 "$@" ;;
+cells) run_model cells -model cells -mirror "$@" ;;
+disphenoids) run_model disphenoids -model disphenoids -mirror "$@" ;;
+flags) run_model flags -model flags "$@" ;;
+raw)
+	build
+	"$BIN" "$@"
+	;;
+*)
+	echo "unknown command: $cmd" >&2
+	echo >&2
+	usage >&2
+	exit 2
+	;;
+esac

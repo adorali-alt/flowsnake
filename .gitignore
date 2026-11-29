@@ -1,0 +1,9 @@
+# Go build output
+gemini-assisted-rendering/main
+
+# Run outputs (./run writes to out/; older runs wrote next to the binary or repo root)
+out/
+*.glb
+/gosper_lsystem.txt
+
+__pycache__/
