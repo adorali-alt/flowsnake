@@ -39,6 +39,8 @@ any glTF viewer, and the L-system rules as text where the model has them.
 | `cells` | Face path through all 48 cells, chained to the next solid by mirror images, plus its L-system. |
 | `disphenoids` | Face path through the 48 disphenoids (mirror chain). |
 | `flags` | The vertex/edge flag path; prints why it can't exist. |
+| `island` | 3D Gosper islands: checks the method on 2D, then analyzes and renders all 24 candidate islands (see `GOSPER_ISLAND_PLAN.md`). |
+| `gosper3d` | A 3D Gosper-type curve on the Escher-like fractal island, made of 27 turned copies of itself; prints its L-system. `-twist none\|120\|90`. |
 | `raw` | Passes flags straight to the program (`./run raw -h` lists them all). |
 
 ### Useful flags

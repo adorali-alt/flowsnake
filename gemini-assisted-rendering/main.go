@@ -8,6 +8,7 @@ import (
 	"log"
 	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"time"
 
@@ -167,13 +168,14 @@ func (g *Game) Layout(w, h int) (int, int) {
 func main() {
 	headless := flag.Bool("headless", false, "solve and export without opening a window")
 	out := flag.String("out", "gosper_path.glb", "where to write the solved path as a .glb")
-	model := flag.String("model", "flags", `"flags": vertex/edge path, one edge per flag (24 disphenoids, like the Python 3D game); "cells": face path through all 48 cone cells; "disphenoids": face path through all 48 disphenoids (24 core + 24 apex); "sierpinski": vertex-to-vertex path through the 48 disphenoids with in-cell recursion (space-filling); "faces": edge-continuous face strip, each cell contributing one triangle, 8-way recursion`)
+	model := flag.String("model", "flags", `"flags": vertex/edge path, one edge per flag (24 disphenoids, like the Python 3D game); "cells": face path through all 48 cone cells; "disphenoids": face path through all 48 disphenoids (24 core + 24 apex); "sierpinski": vertex-to-vertex path through the 48 disphenoids with in-cell recursion (space-filling); "faces": edge-continuous face strip, each cell contributing one triangle, 8-way recursion; "island": 3D Gosper islands (GOSPER_ISLAND_PLAN.md phases 0-1), headless; "gosper3d": the venue-A Gosper-type curve on the plain island (GOSPER_ISLAND_PLAN.md)`)
 	mirror := flag.Bool("mirror", false, "cells and disphenoids models: chain alternating mirror-image solids instead of pure translates")
 	level := flag.Int("level", 1, "cells -mirror, sierpinski, faces: rewrite the L-system this many times for the viewer and .glb (1 = the solved path)")
 	check := flag.Bool("check", false, "cells -mirror, sierpinski, faces: check levels 1..level for self-intersection")
 	noncrossing := flag.Bool("noncrossing", true, "sierpinski only: search for a top-level path whose drawn curve never crosses itself (pruned at levels 1-3, confirmed at level 4)")
 	render := flag.String("render", "faces", `faces model: "faces" draws the chosen triangles, "lines" the curve through cell centers (like sierpinski), "junctions" the curve through junction-edge midpoints`)
 	table := flag.Int("table", 0, "faces model: which rule table to use (index into the 46,656 OwnFace tables; see facecurve_score.go)")
+	twist := flag.String("twist", "120", `gosper3d only: the plain island's twist, "none", "120" or "90"`)
 	pngOut := flag.String("png", "", "also save an offscreen snapshot of the line view to this .png (any model with a line path)")
 	opacity := flag.Float64("opacity", DefaultFaceStyle.Opacity, "faces model: face opacity, 0-1 (lower makes the ribbon easier to follow through itself)")
 	cycles := flag.Float64("cycles", DefaultFaceStyle.Cycles, "faces model: how many times the rainbow (red to violet) repeats along the curve")
@@ -185,6 +187,11 @@ func main() {
 	var faces [][3]vec3
 	style := DefaultFaceStyle
 	switch *model {
+	case "gosper3d":
+		cells, path = runGosper3D(*level, *twist, *check, *lsysOut)
+	case "island":
+		runIslands(*level, filepath.Dir(*out))
+		return
 	case "faces":
 		style = FaceStyle{Opacity: math.Max(0, math.Min(1, *opacity)), Cycles: *cycles}
 		cells, path, faces = runFaces(*level, *render, *check, *out, style, *table)
@@ -197,7 +204,7 @@ func main() {
 	case "cells":
 		cells, path = runCells(*mirror, *lsysOut, *level, *check)
 	default:
-		log.Fatalf("unknown -model %q (want flags, cells, disphenoids, sierpinski, or faces)", *model)
+		log.Fatalf("unknown -model %q (want flags, cells, disphenoids, sierpinski, faces, island, or gosper3d)", *model)
 	}
 
 	if faces != nil {
@@ -234,6 +241,72 @@ func main() {
 	if err := ebiten.RunGame(NewGame(cells, path, faces, style)); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// runGosper3D finds the venue-A curve (GOSPER_ISLAND_PLAN.md), writes its
+// L-system, and returns its center drawing at the given level, shown inside
+// Escher's solid for reference.
+func runGosper3D(level int, twist string, check bool, lsysOut string) ([]Tetrahedron, []tetra3d.Vector3) {
+	if level < 1 {
+		level = 3
+	}
+	t0 := time.Now()
+	c, title, err := SolveVenueA(twist)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("Found the curve (%s) in %v: %v\n", title, time.Since(t0).Round(time.Second), c)
+	if check {
+		for n := 1; n <= level; n++ {
+			fmt.Printf("level %d center drawing: %v\n", n, c.CheckCenters(n))
+		}
+	}
+	if err := os.WriteFile(lsysOut, []byte(c.LSystemText(title)), 0o644); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("Saved", lsysOut)
+	var path []tetra3d.Vector3
+	for _, p := range c.CenterPoints(level) {
+		path = append(path, tetra3d.Vector3{X: float32(p[0]), Y: float32(p[1]), Z: float32(p[2])})
+	}
+	fmt.Printf("Level %d: %d pieces\n", level, len(path))
+	return BuildDisphenoidCells(), path
+}
+
+// runIslands runs GOSPER_ISLAND_PLAN.md phases 0 and 1: validate the island
+// machinery on known 2D tiles, then analyze every scale-3 island on the BCC
+// lattice and render each one (level = refinement level of the renders).
+func runIslands(level int, outDir string) {
+	if level < 2 {
+		level = 3
+	}
+	fmt.Println("Phase 0: known 2D islands")
+	for _, t := range []*DigitTile{GosperTile(), TwindragonTile()} {
+		if err := t.Init(); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(" ", t.Report(4, 4000))
+	}
+	g := GosperTile()
+	_ = g.Init()
+	name := filepath.Join(outDir, "island_gosper_2d.png")
+	if err := g.SaveIslandOutputs(5, name, ""); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("  saved", name)
+
+	fmt.Printf("\nPhase 1: scale-3 islands on the BCC lattice (overlap with Escher's solid at level %d)\n", level)
+	for i, t := range BCCCandidates(1) {
+		if err := t.Init(); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(" ", t.Report(level, 3000))
+		base := filepath.Join(outDir, fmt.Sprintf("island_map%02d", i))
+		if err := t.SaveIslandOutputs(level, base+".png", base+".glb"); err != nil {
+			log.Fatal(err)
+		}
+	}
+	fmt.Printf("Saved island_mapNN.png and .glb renders (level %d) to %s\n", level, outDir)
 }
 
 // runFaces solves the face curve (OwnFace rule, deterministic) and renders it

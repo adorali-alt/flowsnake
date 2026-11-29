@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"math"
 	"os"
+	"sort"
 )
 
 // RenderPNG draws a polyline offscreen (white at the start shading to orange
@@ -69,4 +70,54 @@ func drawLine(img *image.RGBA, x0, y0, x1, y1 float64, c [3]float64, a float64) 
 			}
 		}
 	}
+}
+
+// RenderPointsPNG draws a 3D point cloud offscreen (each point a small square
+// in its own color, farthest first) viewed after turning by yaw, then pitch
+// (radians); 0, 0 looks straight down the z axis, which suits 2D islands.
+func RenderPointsPNG(pts [][]float64, colors [][3]float64, filename string, size int, yaw, pitch float64) error {
+	img := image.NewRGBA(image.Rect(0, 0, size, size))
+	for i := 0; i < len(img.Pix); i += 4 {
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = 20, 20, 25, 255
+	}
+	cy, sy, cp, sp := math.Cos(yaw), math.Sin(yaw), math.Cos(pitch), math.Sin(pitch)
+	type proj struct {
+		x, y, depth float64
+		c           [3]float64
+	}
+	ps := make([]proj, len(pts))
+	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for i, p := range pts {
+		x := cy*p[0] + sy*p[2]
+		z := -sy*p[0] + cy*p[2]
+		y := cp*p[1] - sp*z
+		depth := sp*p[1] + cp*z
+		ps[i] = proj{x, -y, depth, colors[i]}
+		minX, maxX = math.Min(minX, x), math.Max(maxX, x)
+		minY, maxY = math.Min(minY, -y), math.Max(maxY, -y)
+	}
+	sort.Slice(ps, func(a, b int) bool { return ps[a].depth < ps[b].depth })
+	scale := 0.9 * float64(size) / math.Max(maxX-minX, maxY-minY)
+	ox := (float64(size) - scale*(maxX-minX)) / 2
+	oy := (float64(size) - scale*(maxY-minY)) / 2
+	dot := max(2, size/200)
+	for _, p := range ps {
+		px, py := int(ox+(p.x-minX)*scale), int(oy+(p.y-minY)*scale)
+		for dx := 0; dx < dot; dx++ {
+			for dy := 0; dy < dot; dy++ {
+				x, y := px+dx, py+dy
+				if x < 0 || y < 0 || x >= size || y >= size {
+					continue
+				}
+				o := img.PixOffset(x, y)
+				img.Pix[o], img.Pix[o+1], img.Pix[o+2] = uint8(255*p.c[0]), uint8(255*p.c[1]), uint8(255*p.c[2])
+			}
+		}
+	}
+	f, err := os.Create(filename)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return png.Encode(f, img)
 }

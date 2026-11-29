@@ -105,3 +105,27 @@ func SaveFacesGLB(faces [][3]vec3, style FaceStyle, filename string) error {
 	doc.Scenes[0].Nodes = []int{0}
 	return gltf.SaveBinary(doc, filename)
 }
+
+// SavePointsGLB writes a colored point cloud.
+func SavePointsGLB(pts [][]float64, colors [][3]float64, filename string) error {
+	pos := make([][3]float32, len(pts))
+	col := make([][4]uint8, len(pts))
+	for i, p := range pts {
+		pos[i] = [3]float32{float32(p[0]), float32(p[1]), float32(p[2])}
+		c := colors[i]
+		col[i] = [4]uint8{uint8(255 * c[0]), uint8(255 * c[1]), uint8(255 * c[2]), 255}
+	}
+	doc := gltf.NewDocument()
+	posIdx := modeler.WritePosition(doc, pos)
+	colIdx := modeler.WriteColor(doc, col)
+	doc.Meshes = []*gltf.Mesh{{
+		Name: "Island",
+		Primitives: []*gltf.Primitive{{
+			Attributes: gltf.PrimitiveAttributes{gltf.POSITION: posIdx, gltf.COLOR_0: colIdx},
+			Mode:       gltf.PrimitivePoints,
+		}},
+	}}
+	doc.Nodes = []*gltf.Node{{Name: "Root", Mesh: gltf.Index(0)}}
+	doc.Scenes[0].Nodes = []int{0}
+	return gltf.SaveBinary(doc, filename)
+}
