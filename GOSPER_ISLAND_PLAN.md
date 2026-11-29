@@ -384,3 +384,23 @@ smaller turned copies of itself, filling a fractal island that tiles space and
 starts from Escher's solid, with an irrational twist and a cyclic set of
 orientations around an axis (8 here, 6 for Gosper). The price of 3D is the
 piece count: 125 instead of 7.
+
+### Seeing the islands' shapes
+
+`./run surface` (`-island venueB` or `plain`) exports an island's surface and
+views of it (code in `islandsurface.go`). The level-k island is a union of
+small copies of Escher's solid, all in the same orientation, and neighboring
+copies meet face to face, so the surface is exactly the triangles that occur
+once; every extracted surface is closed. Outputs in `out/`:
+- `surface_<island>_l<k>.glb` and `.stl`: the surface, colored by top-level
+  sub-island (Blender, ParaView, MeshLab);
+- `..._slices.png`: 3×3 cross-sections perpendicular to the twist axis,
+  colored by sub-island, with Escher's solid's own cross-section in gray;
+- `..._view_{z,111,x,oblique}.png`: opaque, lit, straight-on views.
+
+Venue B at level 2 has 88,752 surface triangles; the plain island at level 3
+has 105,456. In venue B's slices the twist shows plainly: near the ends a
+few fringed sub-islands sit inside the cross-shaped tips of Escher's solid,
+and toward the middle the sub-islands form grids at angles that rotate from
+slice to slice, spilling past Escher's outline in places and falling short
+in others.

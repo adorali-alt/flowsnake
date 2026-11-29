@@ -27,6 +27,7 @@ Commands
   flags           the vertex/edge flag path (reports why it can't exist)
   island          3D Gosper islands: validate on 2D, analyze and render all 24 (GOSPER_ISLAND_PLAN.md)
   gosper3d        3D Gosper-type curve on the Escher-like island, 120° twist (level 3; ~15 s to find)
+  surface         an island's surface (.glb, .stl), cross-sections and straight-on views; -island plain|venueB
   raw             pass every flag straight to the program (./run raw -h lists them all)
 
 Useful extra flags (later flags override the defaults)
@@ -83,6 +84,7 @@ cells) run_model cells -model cells -mirror "$@" ;;
 disphenoids) run_model disphenoids -model disphenoids -mirror "$@" ;;
 flags) run_model flags -model flags "$@" ;;
 island) run_model island -model island -level 3 "$@" ;;
+surface) run_model surface -model surface "$@" ;;
 gosper3d) run_model gosper3d -model gosper3d -level 3 -png "$OUT/gosper3d.png" "$@" ;;
 raw)
 	build

@@ -31,6 +31,9 @@ type Game struct {
 	Path   []tetra3d.Vector3 // curve through the tetrahedra, in the Solid's local space
 	Faces  [][3]vec3         // filled triangles in curve order (faces model), in the Solid's local space
 	Style  FaceStyle
+	// FaceColors, if set, colors each face directly (e.g. by sub-island)
+	// instead of the rainbow along the curve.
+	FaceColors [][3]float64
 
 	white *ebiten.Image
 	tris  []screenTri
@@ -177,6 +180,9 @@ func (g *Game) drawFaces(screen *ebiten.Image) {
 		toCam := g.Camera.WorldPosition().Sub(w[0]).Unit()
 		light := 0.35 + 0.65*math.Abs(float64(normal.Dot(toCam)))
 		c := g.Style.FaceColor(i, n)
+		if g.FaceColors != nil {
+			c = g.FaceColors[i]
+		}
 		tri.color = [3]float64{c[0] * light, c[1] * light, c[2] * light}
 		g.tris = append(g.tris, tri)
 	}
@@ -204,7 +210,7 @@ func (g *Game) Layout(w, h int) (int, int) {
 func main() {
 	headless := flag.Bool("headless", false, "solve and export without opening a window")
 	out := flag.String("out", "gosper_path.glb", "where to write the solved path as a .glb")
-	model := flag.String("model", "flags", `"flags": vertex/edge path, one edge per flag (24 disphenoids, like the Python 3D game); "cells": face path through all 48 cone cells; "disphenoids": face path through all 48 disphenoids (24 core + 24 apex); "sierpinski": vertex-to-vertex path through the 48 disphenoids with in-cell recursion (space-filling); "faces": edge-continuous face strip, each cell contributing one triangle, 8-way recursion; "island": 3D Gosper islands (GOSPER_ISLAND_PLAN.md phases 0-1), headless; "gosper3d": the venue-A Gosper-type curve on the plain island (GOSPER_ISLAND_PLAN.md)`)
+	model := flag.String("model", "flags", `"flags": vertex/edge path, one edge per flag (24 disphenoids, like the Python 3D game); "cells": face path through all 48 cone cells; "disphenoids": face path through all 48 disphenoids (24 core + 24 apex); "sierpinski": vertex-to-vertex path through the 48 disphenoids with in-cell recursion (space-filling); "faces": edge-continuous face strip, each cell contributing one triangle, 8-way recursion; "island": 3D Gosper islands (GOSPER_ISLAND_PLAN.md phases 0-1), headless; "gosper3d": the Gosper-type curves on the islands (GOSPER_ISLAND_PLAN.md); "surface": an island's surface, cross-sections and straight-on views`)
 	mirror := flag.Bool("mirror", false, "cells and disphenoids models: chain alternating mirror-image solids instead of pure translates")
 	level := flag.Int("level", 1, "cells -mirror, sierpinski, faces: rewrite the L-system this many times for the viewer and .glb (1 = the solved path)")
 	check := flag.Bool("check", false, "cells -mirror, sierpinski, faces: check levels 1..level for self-intersection")
@@ -212,6 +218,7 @@ func main() {
 	render := flag.String("render", "faces", `faces and gosper3d models: "faces" draws one triangle per piece, "lines" the curve through piece centers; faces model also "junctions" (through junction-edge midpoints)`)
 	table := flag.Int("table", 0, "faces model: which rule table to use (index into the 46,656 OwnFace tables; see facecurve_score.go)")
 	twist := flag.String("twist", "120", `gosper3d only: "none", "120" or "90" (plain island, 27 pieces), or "venueB" (scale 5, irrational twist, 125 pieces)`)
+	islandName := flag.String("island", "venueB", `surface only: "plain" (27 pieces, the venue-A island) or "venueB" (125 pieces, irrational twist)`)
 	pngOut := flag.String("png", "", "also save an offscreen snapshot of the line view to this .png (any model with a line path)")
 	opacity := flag.Float64("opacity", DefaultFaceStyle.Opacity, "faces and gosper3d models: face opacity, 0-1 (lower makes the ribbon easier to follow through itself)")
 	cycles := flag.Float64("cycles", DefaultFaceStyle.Cycles, "faces and gosper3d models: how many times the rainbow (red to violet) repeats along the curve")
@@ -221,11 +228,16 @@ func main() {
 	var cells []Tetrahedron
 	var path []tetra3d.Vector3
 	var faces [][3]vec3
+	var faceColors [][3]float64
 	style := DefaultFaceStyle
 	switch *model {
 	case "gosper3d":
 		style = FaceStyle{Opacity: math.Max(0, math.Min(1, *opacity)), Cycles: *cycles}
 		cells, path, faces = runGosper3D(*level, *twist, *check, *lsysOut, *render, *out, *pngOut, style)
+	case "surface":
+		faces, faceColors = runSurface(*islandName, *level, filepath.Dir(*out))
+		cells = BuildDisphenoidCells()
+		style = FaceStyle{Opacity: 1, Cycles: 1}
 	case "island":
 		runIslands(*level, filepath.Dir(*out))
 		return
@@ -241,11 +253,11 @@ func main() {
 	case "cells":
 		cells, path = runCells(*mirror, *lsysOut, *level, *check)
 	default:
-		log.Fatalf("unknown -model %q (want flags, cells, disphenoids, sierpinski, faces, island, or gosper3d)", *model)
+		log.Fatalf("unknown -model %q (want flags, cells, disphenoids, sierpinski, faces, island, gosper3d, or surface)", *model)
 	}
 
 	if faces != nil {
-		// runFaces already saved the triangles
+		// the face-drawing models save their own triangles
 	} else if path != nil {
 		sticks := make([][2]int, 0, len(path)-1)
 		for i := 1; i < len(path); i++ {
@@ -275,7 +287,9 @@ func main() {
 	}
 
 	ebiten.SetWindowTitle("Tetra3D - Escher's Solid Gosper Path")
-	if err := ebiten.RunGame(NewGame(cells, path, faces, style)); err != nil {
+	game := NewGame(cells, path, faces, style)
+	game.FaceColors = faceColors
+	if err := ebiten.RunGame(game); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -339,6 +353,65 @@ func runGosper3D(level int, twist string, check bool, lsysOut, render, out, pngO
 		fmt.Println("Saved", pngOut)
 	}
 	return cells, nil, faces
+}
+
+// runSurface exports an island's surface (.glb, .stl), a grid of
+// cross-sections perpendicular to the twist axis, and straight-on views
+// along the symmetry axes, and returns the surface for the viewer.
+func runSurface(name string, level int, outDir string) ([][3]vec3, [][3]float64) {
+	var tile *DigitTile
+	var err error
+	switch name {
+	case "plain":
+		tile = VenueATiles()["plain (map 23)"]
+		err = tile.Init()
+		if level < 2 {
+			level = 3
+		}
+	case "venueB":
+		tile, err = VenueBTile()
+		if level < 2 {
+			level = 2
+		}
+	default:
+		log.Fatalf("unknown -island %q (want plain or venueB)", name)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	t0 := time.Now()
+	tris, tops, st := tile.Surface(level)
+	fmt.Printf("%s island, level %d: %d copies of Escher's solid, %d surface triangles (closed: %v) (%v)\n",
+		name, level, st.Cells, st.Boundary, st.Closed, time.Since(t0).Round(time.Millisecond))
+	pc := tile.PieceColors()
+	colors := make([][3]float64, len(tris))
+	for i, tp := range tops {
+		colors[i] = pc[tp]
+	}
+	base := filepath.Join(outDir, fmt.Sprintf("surface_%s_l%d", name, level))
+	if err := SaveFacesGLBColored(tris, colors, base+".glb"); err != nil {
+		log.Fatal(err)
+	}
+	if err := SaveSTL(tris, base+".stl"); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("Saved", base+".glb and .stl")
+	img, heights := tile.SliceGrid(level, 3, 280)
+	if err := savePNG(img, base+"_slices.png"); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("Saved %s_slices.png: cross-sections perpendicular to z at heights", base)
+	for _, h := range heights {
+		fmt.Printf(" %.2f", h)
+	}
+	fmt.Println(" (left to right, top to bottom)")
+	for vname, dir := range map[string]vec3{"z": {0, 0, -1}, "111": {-1, -1, -1}, "x": {-1, 0, 0}, "oblique": {-0.55, -0.35, -0.75}} {
+		if err := RenderSurfacePNG(tris, colors, dir, base+"_view_"+vname+".png", 720); err != nil {
+			log.Fatal(err)
+		}
+	}
+	fmt.Println("Saved straight-on views", base+"_view_{z,111,x,oblique}.png")
+	return tris, colors
 }
 
 // runIslands runs GOSPER_ISLAND_PLAN.md phases 0 and 1: validate the island

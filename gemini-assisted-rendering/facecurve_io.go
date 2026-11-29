@@ -129,3 +129,31 @@ func SavePointsGLB(pts [][]float64, colors [][3]float64, filename string) error 
 	doc.Scenes[0].Nodes = []int{0}
 	return gltf.SaveBinary(doc, filename)
 }
+
+// SaveFacesGLBColored writes opaque, double-sided triangles with one color each.
+func SaveFacesGLBColored(faces [][3]vec3, colors [][3]float64, filename string) error {
+	var pos [][3]float32
+	var col [][4]uint8
+	for i, f := range faces {
+		c := colors[i]
+		for _, v := range f {
+			pos = append(pos, [3]float32{float32(v[0]), float32(v[1]), float32(v[2])})
+			col = append(col, [4]uint8{uint8(255 * c[0]), uint8(255 * c[1]), uint8(255 * c[2]), 255})
+		}
+	}
+	doc := gltf.NewDocument()
+	posIdx := modeler.WritePosition(doc, pos)
+	colIdx := modeler.WriteColor(doc, col)
+	doc.Materials = []*gltf.Material{{Name: "surface", DoubleSided: true}}
+	doc.Meshes = []*gltf.Mesh{{
+		Name: "IslandSurface",
+		Primitives: []*gltf.Primitive{{
+			Attributes: gltf.PrimitiveAttributes{gltf.POSITION: posIdx, gltf.COLOR_0: colIdx},
+			Material:   gltf.Index(0),
+			Mode:       gltf.PrimitiveTriangles,
+		}},
+	}}
+	doc.Nodes = []*gltf.Node{{Name: "Root", Mesh: gltf.Index(0)}}
+	doc.Scenes[0].Nodes = []int{0}
+	return gltf.SaveBinary(doc, filename)
+}

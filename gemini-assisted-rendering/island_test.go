@@ -464,3 +464,41 @@ func TestIslandCurveFaces(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Island surfaces: copies of Escher's solid meet face to face, so the
+// extracted surface is closed; membership agrees with the copies' centers;
+// and the exports and views produce files.
+func TestIslandSurface(t *testing.T) {
+	b, err := VenueBTile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tris, tops, st := b.Surface(1)
+	if !st.Closed || st.Cells != 125 || st.Boundary != 2064 || len(tops) != len(tris) {
+		t.Errorf("venue B level 1 surface: %+v", st)
+	}
+	member := b.MemberFunc(1)
+	pts, top := b.Points(1)
+	for i, p := range pts {
+		if got := member(asVec3(p)); got != top[i] {
+			t.Fatalf("center of piece %d classified as %d", top[i], got)
+		}
+	}
+	if member(vec3{50, 0, 0}) != -1 {
+		t.Error("a far point should be outside")
+	}
+	dir := t.TempDir()
+	colors := make([][3]float64, len(tris))
+	if err := SaveSTL(tris, dir+"/s.stl"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveFacesGLBColored(tris, colors, dir+"/s.glb"); err != nil {
+		t.Fatal(err)
+	}
+	if err := RenderSurfacePNG(tris, colors, vec3{0, 0, -1}, dir+"/v.png", 64); err != nil {
+		t.Fatal(err)
+	}
+	if img, h := b.SliceGrid(1, 2, 16); img == nil || len(h) != 4 {
+		t.Error("slice grid")
+	}
+}

@@ -40,6 +40,7 @@ any glTF viewer, and the L-system rules as text where the model has them.
 | `disphenoids` | Face path through the 48 disphenoids (mirror chain). |
 | `flags` | The vertex/edge flag path; prints why it can't exist. |
 | `island` | 3D Gosper islands: checks the method on 2D, then analyzes and renders all 24 candidate islands (see `GOSPER_ISLAND_PLAN.md`). |
+| `surface` | An island's shape as a solid surface (`.glb` for Blender, `.stl` for ParaView or MeshLab), a grid of cross-sections through it, and straight-on views along its symmetry axes. `-island venueB\|plain`. |
 | `gosper3d` | A 3D Gosper-type curve on the Escher-like fractal island, made of 27 turned copies of itself; prints its L-system. `-twist none\|120\|90`, or `-twist venueB` for the 125-piece curve with an irrational twist. |
 | `raw` | Passes flags straight to the program (`./run raw -h` lists them all). |
 
