@@ -1,1 +1,65 @@
 # flowsnake-game
+
+A just-for-fun search for a 3D version of the Gosper curve (the "flowsnake"): a
+curve that fills [Escher's solid](https://mathworld.wolfram.com/EschersSolid.html)
+the way the Gosper curve fills its hexagon-like island.
+
+The 3D work is in Go, in `gemini-assisted-rendering/`. It searches for the curves,
+shows them in a 3D viewer, and exports `.glb` models and L-system rules. The
+original 2D/3D Python solver lives in `gosper-finder/`.
+
+## Requirements
+
+- Go 1.25 or newer: `brew install go`
+- A display for the viewer (`-headless` runs without one)
+
+## Running
+
+Use the `./run` script from the repo root. It builds the program and then runs it.
+
+```sh
+./run help                          # list commands and common flags
+./run faces                         # face ribbon (the 3D take on the 2D flag game)
+./run faces -render lines -level 4  # same curve drawn through cell centers, finer
+./run sierpinski -level 4           # space-filling line curve
+./run test                          # run the test suite
+```
+
+The viewer rotates the solid on its own. Scroll to zoom, and close the window to quit.
+
+Each run writes its outputs to `out/`: a `.glb` model you can open in Blender or
+any glTF viewer, and the L-system rules as text where the model has them.
+
+### Commands
+
+| Command | What it shows |
+|---|---|
+| `faces` | Edge-continuous ribbon: each cell contributes one triangle, colored in rainbow order along the curve. No triangle is ever used twice. |
+| `sierpinski` | Space-filling line curve that fills the solid, center included, without crossing itself. |
+| `cells` | Face path through all 48 cells, chained to the next solid by mirror images, plus its L-system. |
+| `disphenoids` | Face path through the 48 disphenoids (mirror chain). |
+| `flags` | The vertex/edge flag path; prints why it can't exist. |
+| `raw` | Passes flags straight to the program (`./run raw -h` lists them all). |
+
+### Useful flags
+
+Add these after the command. They override the command's defaults.
+
+| Flag | Meaning |
+|---|---|
+| `-level N` | Refinement level. Level 3 is a good start; 5 gets slow in the viewer. |
+| `-render faces\|lines\|junctions` | `faces` only: triangles, a line through cell centers, or a line through junction edges. |
+| `-opacity X` | `faces` only: triangle opacity from 0 to 1 (default 0.35). |
+| `-cycles N` | `faces` only: repeat the rainbow N times along the curve. |
+| `-table N` | `faces` only: which rule table to use (0 by default; 1262 ranks most regular). |
+| `-check` | Print continuity, repeat and self-intersection checks for each level. |
+| `-png FILE` | Also save a snapshot of the line view as an image (for `faces`, add `-render lines`). |
+| `-headless` | Compute and export without opening a window. |
+
+### Without the runner
+
+```sh
+go build -o gemini-assisted-rendering/main ./gemini-assisted-rendering
+./gemini-assisted-rendering/main -model faces -level 3
+go test ./gemini-assisted-rendering
+```
