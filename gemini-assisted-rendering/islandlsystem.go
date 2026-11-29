@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"math"
 	"regexp"
@@ -152,4 +153,80 @@ func SolveVenueA(twist string) (*IslandCurve, string, error) {
 		return nil, "", fmt.Errorf("no curve found for %s", name)
 	}
 	return sols[0], name + " on the plain island", nil
+}
+
+//go:embed venueB_curve.txt
+var venueBCurveText string
+
+// VenueBCurve loads the venue-B curve (scale 5, 53.13° irrational twist, 125
+// pieces), found by the SAT solver in tools/euler_sat.py and saved as its
+// L-system in venueB_curve.txt.
+func VenueBCurve() (*IslandCurve, string, error) {
+	b, err := VenueBTile()
+	if err != nil {
+		return nil, "", err
+	}
+	c, err := ParseIslandLSystem(venueBCurveText, b)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := c.Validate(); err != nil {
+		return nil, "", err
+	}
+	return c, "scale 5, 53.13° irrational twist (q = 2 + k), venue B", nil
+}
+
+// Validate checks that a curve is well formed: it starts at p, every piece
+// starts where the previous one ended, it ends at q, its digits are exactly
+// the island's digits (one per class), and every orientation maps the island
+// to itself, so the curve fills the island.
+func (c *IslandCurve) Validate() error {
+	t := c.Tile
+	at := c.P
+	for i, pc := range c.Pieces {
+		s, e := c.ends(pc)
+		if pk(s) != pk(at) {
+			return fmt.Errorf("piece %d doesn't start where piece %d ends", i+1, i)
+		}
+		at = e
+	}
+	if pk(at) != pk(c.Q) {
+		return fmt.Errorf("the curve doesn't end at q")
+	}
+	digits := map[string]bool{}
+	for _, d := range t.D {
+		digits[keyI(d)] = true
+	}
+	seen := map[string]bool{}
+	for i, pc := range c.Pieces {
+		k := keyI(pc.Vec[:t.n])
+		if !digits[k] || seen[k] {
+			return fmt.Errorf("piece %d's digit %v isn't an unused island digit", i+1, pc.Vec[:t.n])
+		}
+		seen[k] = true
+	}
+	if len(seen) != len(t.D) {
+		return fmt.Errorf("%d digits used, island has %d", len(seen), len(t.D))
+	}
+	islandSyms := map[string]bool{}
+	for _, g := range t.toCart(t.Symmetries()) {
+		islandSyms[fmt.Sprint(roundMat(g))] = true
+	}
+	for i, pc := range c.Pieces {
+		if !islandSyms[fmt.Sprint(roundMat(c.Syms[pc.Sym]))] {
+			return fmt.Errorf("piece %d's turn isn't a symmetry of the island", i+1)
+		}
+	}
+	return nil
+}
+
+func roundMat(m [][]float64) [][]float64 {
+	out := make([][]float64, len(m))
+	for i := range m {
+		out[i] = make([]float64, len(m[i]))
+		for j := range m[i] {
+			out[i][j] = math.Round(m[i][j])
+		}
+	}
+	return out
 }

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 	"github.com/solarlune/tetra3d"
 )
@@ -32,8 +34,12 @@ type Game struct {
 
 	white *ebiten.Image
 	tris  []screenTri
-	verts []ebiten.Vertex
-	idx   []uint32
+
+	autoRotate   bool // spin on its own until the user drags
+	dragging     bool
+	lastX, lastY int
+	verts        []ebiten.Vertex
+	idx          []uint32
 }
 
 type screenTri struct {
@@ -72,22 +78,41 @@ func NewGame(tetras []Tetrahedron, path []tetra3d.Vector3, faces [][3]vec3, styl
 	white := ebiten.NewImage(3, 3)
 	white.Fill(color.White)
 	return &Game{
-		Scene:  scene,
-		Camera: camera,
-		Solid:  solid,
-		Path:   path,
-		Faces:  faces,
-		Style:  style,
-		white:  white.SubImage(image.Rect(1, 1, 2, 2)).(*ebiten.Image),
+		Scene:      scene,
+		Camera:     camera,
+		Solid:      solid,
+		Path:       path,
+		Faces:      faces,
+		Style:      style,
+		white:      white.SubImage(image.Rect(1, 1, 2, 2)).(*ebiten.Image),
+		autoRotate: true,
 	}
 }
 
 // coordinate system: (+X = Right, +Y = Up, +Z = Backward [towards the camera])
 func (g *Game) Update() error {
-	// Rotate the solid on Y and X axes
-	// Rotate(x, y, z, angle) - 1.0 marks the axis to rotate around
-	g.Solid.Rotate(0, 1, 0, 0.01)
-	g.Solid.Rotate(1, 0, 0, 0.005)
+	// space toggles spinning on its own
+	if inpututil.IsKeyJustPressed(ebiten.KeySpace) {
+		g.autoRotate = !g.autoRotate
+	}
+
+	// drag with the left mouse button to turn the object (spinning stops)
+	if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
+		x, y := ebiten.CursorPosition()
+		if g.dragging {
+			g.Solid.SetLocalRotation(dragRotation(g.Solid.LocalRotation(), float32(x-g.lastX), float32(y-g.lastY)))
+		}
+		g.dragging, g.lastX, g.lastY = true, x, y
+		g.autoRotate = false
+	} else {
+		g.dragging = false
+	}
+
+	if g.autoRotate {
+		// Rotate(x, y, z, angle) - 1.0 marks the axis to rotate around
+		g.Solid.Rotate(0, 1, 0, 0.01)
+		g.Solid.Rotate(1, 0, 0, 0.005)
+	}
 
 	// Zooming logic
 	_, wheelY := ebiten.Wheel()
@@ -101,6 +126,16 @@ func (g *Game) Update() error {
 	return nil
 }
 
+// dragRotation turns rot by a mouse drag of (dx, dy) pixels about the
+// screen's axes: horizontal drags turn about the vertical axis, vertical
+// drags tilt about the horizontal axis. tetra3d applies matrices to row
+// vectors (v·M), so multiplying on the right turns in world (screen) space
+// rather than about the object's own axes.
+func dragRotation(rot tetra3d.Matrix4, dx, dy float32) tetra3d.Matrix4 {
+	const perPixel = 0.01 // radians
+	return rot.Mult(tetra3d.NewMatrix4Rotate(0, 1, 0, dx*perPixel)).Mult(tetra3d.NewMatrix4Rotate(1, 0, 0, dy*perPixel))
+}
+
 func (g *Game) Draw(screen *ebiten.Image) {
 	screen.Fill(color.RGBA{20, 20, 25, 255})
 
@@ -110,6 +145,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	if len(g.Faces) > 0 {
 		g.drawFaces(screen)
 	}
+	defer ebitenutil.DebugPrint(screen, "drag: rotate   scroll: zoom   space: spin on/off")
 
 	// The path in glowing color, shading from white (entry) to orange (exit).
 	transform := g.Solid.Transform()
@@ -173,12 +209,12 @@ func main() {
 	level := flag.Int("level", 1, "cells -mirror, sierpinski, faces: rewrite the L-system this many times for the viewer and .glb (1 = the solved path)")
 	check := flag.Bool("check", false, "cells -mirror, sierpinski, faces: check levels 1..level for self-intersection")
 	noncrossing := flag.Bool("noncrossing", true, "sierpinski only: search for a top-level path whose drawn curve never crosses itself (pruned at levels 1-3, confirmed at level 4)")
-	render := flag.String("render", "faces", `faces model: "faces" draws the chosen triangles, "lines" the curve through cell centers (like sierpinski), "junctions" the curve through junction-edge midpoints`)
+	render := flag.String("render", "faces", `faces and gosper3d models: "faces" draws one triangle per piece, "lines" the curve through piece centers; faces model also "junctions" (through junction-edge midpoints)`)
 	table := flag.Int("table", 0, "faces model: which rule table to use (index into the 46,656 OwnFace tables; see facecurve_score.go)")
-	twist := flag.String("twist", "120", `gosper3d only: the plain island's twist, "none", "120" or "90"`)
+	twist := flag.String("twist", "120", `gosper3d only: "none", "120" or "90" (plain island, 27 pieces), or "venueB" (scale 5, irrational twist, 125 pieces)`)
 	pngOut := flag.String("png", "", "also save an offscreen snapshot of the line view to this .png (any model with a line path)")
-	opacity := flag.Float64("opacity", DefaultFaceStyle.Opacity, "faces model: face opacity, 0-1 (lower makes the ribbon easier to follow through itself)")
-	cycles := flag.Float64("cycles", DefaultFaceStyle.Cycles, "faces model: how many times the rainbow (red to violet) repeats along the curve")
+	opacity := flag.Float64("opacity", DefaultFaceStyle.Opacity, "faces and gosper3d models: face opacity, 0-1 (lower makes the ribbon easier to follow through itself)")
+	cycles := flag.Float64("cycles", DefaultFaceStyle.Cycles, "faces and gosper3d models: how many times the rainbow (red to violet) repeats along the curve")
 	lsysOut := flag.String("lsystem", "gosper_lsystem.txt", "cells -mirror and sierpinski: where to write the L-system rules")
 	flag.Parse()
 
@@ -188,7 +224,8 @@ func main() {
 	style := DefaultFaceStyle
 	switch *model {
 	case "gosper3d":
-		cells, path = runGosper3D(*level, *twist, *check, *lsysOut)
+		style = FaceStyle{Opacity: math.Max(0, math.Min(1, *opacity)), Cycles: *cycles}
+		cells, path, faces = runGosper3D(*level, *twist, *check, *lsysOut, *render, *out, *pngOut, style)
 	case "island":
 		runIslands(*level, filepath.Dir(*out))
 		return
@@ -246,12 +283,19 @@ func main() {
 // runGosper3D finds the venue-A curve (GOSPER_ISLAND_PLAN.md), writes its
 // L-system, and returns its center drawing at the given level, shown inside
 // Escher's solid for reference.
-func runGosper3D(level int, twist string, check bool, lsysOut string) ([]Tetrahedron, []tetra3d.Vector3) {
+func runGosper3D(level int, twist string, check bool, lsysOut, render, out, pngOut string, style FaceStyle) ([]Tetrahedron, []tetra3d.Vector3, [][3]vec3) {
 	if level < 1 {
 		level = 3
 	}
 	t0 := time.Now()
-	c, title, err := SolveVenueA(twist)
+	var c *IslandCurve
+	var title string
+	var err error
+	if twist == "venueB" {
+		c, title, err = VenueBCurve()
+	} else {
+		c, title, err = SolveVenueA(twist)
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -265,12 +309,36 @@ func runGosper3D(level int, twist string, check bool, lsysOut string) ([]Tetrahe
 		log.Fatal(err)
 	}
 	fmt.Println("Saved", lsysOut)
-	var path []tetra3d.Vector3
-	for _, p := range c.CenterPoints(level) {
-		path = append(path, tetra3d.Vector3{X: float32(p[0]), Y: float32(p[1]), Z: float32(p[2])})
+	cells := BuildDisphenoidCells()
+
+	if render == "lines" {
+		var path []tetra3d.Vector3
+		for _, p := range c.CenterPoints(level) {
+			path = append(path, tetra3d.Vector3{X: float32(p[0]), Y: float32(p[1]), Z: float32(p[2])})
+		}
+		fmt.Printf("Level %d: %d pieces\n", level, len(path))
+		return cells, path, nil
 	}
-	fmt.Printf("Level %d: %d pieces\n", level, len(path))
-	return BuildDisphenoidCells(), path
+
+	// faces: one triangle per piece (entry point, center, exit point); keep
+	// the count drawable by the viewer
+	pieces := len(c.Pieces)
+	for level > 1 && math.Pow(float64(pieces), float64(level)) > 200000 {
+		level--
+		fmt.Printf("Face view capped at level %d (%d^%d triangles); use -render lines for deeper levels\n", level, pieces, level+1)
+	}
+	faces := c.Faces(level)
+	if err := SaveFacesGLB(faces, style, out); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("Level %d: %d faces. Saved %s\n", level, len(faces), out)
+	if pngOut != "" {
+		if err := RenderFacesPNG(faces, style, pngOut, 720); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("Saved", pngOut)
+	}
+	return cells, nil, faces
 }
 
 // runIslands runs GOSPER_ISLAND_PLAN.md phases 0 and 1: validate the island
@@ -307,6 +375,18 @@ func runIslands(level int, outDir string) {
 		}
 	}
 	fmt.Printf("Saved island_mapNN.png and .glb renders (level %d) to %s\n", level, outDir)
+
+	fmt.Println("\nVenue B: scale 5 with an irrational twist (overlap with Escher's solid at level 2)")
+	b, err := VenueBTile()
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(" ", b.Report(2, 3000), fmt.Sprintf("| usable orientations %d", len(b.Orientations())))
+	vb := filepath.Join(outDir, "island_venueB")
+	if err := b.SaveIslandOutputs(2, vb+".png", vb+".glb"); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("  saved", vb+".png and .glb")
 }
 
 // runFaces solves the face curve (OwnFace rule, deterministic) and renders it

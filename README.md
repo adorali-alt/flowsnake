@@ -25,7 +25,7 @@ Use the `./run` script from the repo root. It builds the program and then runs i
 ./run test                          # run the test suite
 ```
 
-The viewer rotates the solid on its own. Scroll to zoom, and close the window to quit.
+In the viewer, drag with the mouse to rotate the object, scroll to zoom, and press space to turn spinning on or off (it spins on its own until you drag). Close the window to quit.
 
 Each run writes its outputs to `out/`: a `.glb` model you can open in Blender or
 any glTF viewer, and the L-system rules as text where the model has them.
@@ -40,7 +40,7 @@ any glTF viewer, and the L-system rules as text where the model has them.
 | `disphenoids` | Face path through the 48 disphenoids (mirror chain). |
 | `flags` | The vertex/edge flag path; prints why it can't exist. |
 | `island` | 3D Gosper islands: checks the method on 2D, then analyzes and renders all 24 candidate islands (see `GOSPER_ISLAND_PLAN.md`). |
-| `gosper3d` | A 3D Gosper-type curve on the Escher-like fractal island, made of 27 turned copies of itself; prints its L-system. `-twist none\|120\|90`. |
+| `gosper3d` | A 3D Gosper-type curve on the Escher-like fractal island, made of 27 turned copies of itself; prints its L-system. `-twist none\|120\|90`, or `-twist venueB` for the 125-piece curve with an irrational twist. |
 | `raw` | Passes flags straight to the program (`./run raw -h` lists them all). |
 
 ### Useful flags

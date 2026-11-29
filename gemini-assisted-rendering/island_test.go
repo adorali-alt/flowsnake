@@ -142,15 +142,16 @@ func TestGosperCurveFound(t *testing.T) {
 }
 
 // Phase 2 result: on the twisted island of map 15 (the q = 1+i+j rotation)
-// the exhaustive search finds no curve; chains reach at most 12 of 27 pieces.
+// the exhaustive search finds no curve (chains die well short of 27 pieces;
+// how short depends on how sharp the pruning is).
 func TestTwistedIslandHasNoCurve(t *testing.T) {
 	tile := BCCCandidates(1)[15]
 	if err := tile.Init(); err != nil {
 		t.Fatal(err)
 	}
 	sols, st := SolveIslandCurvesStats(tile, 1, 200000)
-	if len(sols) != 0 || st.HitLimit != 0 || st.MaxDepth != 12 {
-		t.Errorf("map 15: %d curves, %d limit hits, longest chain %d (want 0, 0, 12)", len(sols), st.HitLimit, st.MaxDepth)
+	if len(sols) != 0 || st.HitLimit != 0 || st.MaxDepth > 12 {
+		t.Errorf("map 15: %d curves, %d limit hits, longest chain %d (want 0, 0, at most 12)", len(sols), st.HitLimit, st.MaxDepth)
 	}
 }
 
@@ -306,5 +307,160 @@ func TestGosper3DLSystemRoundTrip(t *testing.T) {
 		if normF(subF(a[i], b[i])) > 1e-9 {
 			t.Fatalf("center %d differs: %v vs %v", i, a[i], b[i])
 		}
+	}
+}
+
+// Venue B: the scale-5 island with the irrational twist q = 2 + k tiles space,
+// is connected, has a fractal boundary, and keeps 8 usable orientations
+// (versus 2-4 for the irrational twists at scale 3, and Gosper's 6).
+func TestVenueBIsland(t *testing.T) {
+	b, err := VenueBTile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := b.Report(0, 0)
+	if !r.Tiles || !r.Connected || math.Abs(r.Dim-2.3370) > 1e-3 || len(b.D) != 125 {
+		t.Errorf("venue B island: %v", r)
+	}
+	if n := len(b.Orientations()); n != 8 {
+		t.Errorf("%d usable orientations, want 8", n)
+	}
+}
+
+// Venue B search (short budget): with the 128-digit state, the neighbor list
+// computed before the parallel search, finishability pruning and Warnsdorff
+// ordering, chains get within a piece or two of a full 125-piece curve.
+func TestVenueBSearchReachesDeep(t *testing.T) {
+	if testing.Short() {
+		t.Skip("search")
+	}
+	b, err := VenueBTile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, st := SolveCurvesFiltered(b, b.Symmetries(),
+		CurveFilters{RequireChain: true, SpecialEndpoints: true, Canonical: b.Centralizer(), PerPair: 1}, 1, 1000000)
+	if st.Candidates != 62 || st.MaxDepth < 120 {
+		t.Errorf("venue B: %d endpoint pairs, longest chain %d (want 62 and at least 120)", st.Candidates, st.MaxDepth)
+	}
+}
+
+// The two-ended search (backward table of chain endings) still finds the
+// Gosper curve.
+func TestTwoEndedFindsGosper(t *testing.T) {
+	g := GosperTile()
+	if err := g.Init(); err != nil {
+		t.Fatal(err)
+	}
+	sols, st := SolveCurvesFiltered(g, g.Symmetries(),
+		CurveFilters{RequireChain: true, SpecialEndpoints: true, Canonical: g.Centralizer(), BackwardTable: 1000}, 10, 1000000)
+	if len(sols) != 2 || st.TailDepth == 0 {
+		t.Errorf("two-ended search: %d Gosper curves (want 2), backward depth %d", len(sols), st.TailDepth)
+	}
+}
+
+// Parity and connectivity settle 41 of venue B's 62 endpoint pairs: 22 have a
+// disconnected can-follow graph and 19 are two-colorable but unbalanced, so no
+// path can cover all 125 sub-islands. Their chains die at the first piece.
+func TestVenueBParity(t *testing.T) {
+	if testing.Short() {
+		t.Skip("search")
+	}
+	b, err := VenueBTile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, st := SolveCurvesFiltered(b, b.Symmetries(),
+		CurveFilters{RequireChain: true, SpecialEndpoints: true, Canonical: b.Centralizer(), PerPair: 1}, 1, 200000)
+	if st.Candidates != 62 || st.Disconnected != 22 || st.ParityPairs != 19 || st.ParityMaxDepth > 1 {
+		t.Errorf("venue B: %d pairs, %d disconnected, %d two-colorable (longest chain %d)", st.Candidates, st.Disconnected, st.ParityPairs, st.ParityMaxDepth)
+	}
+}
+
+// The potential invariant (islandinvariant.go) is sound on known curves, its
+// two implementations agree, and on venue B it rules out 60 of the 62
+// endpoint pairs; the 2 survivors are one pair in both directions, which no
+// modulus (2, 3, 5, 7, or a large prime) rules out.
+func TestPotentialInvariant(t *testing.T) {
+	g := GosperTile()
+	if err := g.Init(); err != nil {
+		t.Fatal(err)
+	}
+	gs, _ := SolveCurvesFiltered(g, g.Symmetries(), CurveFilters{}, 100, 1000000)
+	for _, c := range gs {
+		for _, m := range []int{2, 3, 1000003} {
+			if g.NoCurveModP(g.Symmetries(), c.P, c.Q, m) {
+				t.Fatalf("known Gosper curve flagged impossible mod %d", m)
+			}
+		}
+	}
+	b, err := VenueBTile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairs := endpointPairs(b, b.Symmetries(), CurveFilters{RequireChain: true, SpecialEndpoints: true, Canonical: b.Centralizer()})
+	var survivors [][2][]float64
+	for _, e := range pairs {
+		m2 := b.NoCurveMod2(b.Symmetries(), e[0], e[1])
+		if m2 != b.NoCurveModP(b.Symmetries(), e[0], e[1], 2) {
+			t.Fatal("mod-2 implementations disagree")
+		}
+		if !m2 {
+			survivors = append(survivors, e)
+		}
+	}
+	if len(pairs) != 62 || len(survivors) != 2 {
+		t.Fatalf("%d pairs, %d survivors (want 62, 2)", len(pairs), len(survivors))
+	}
+	if pk(survivors[0][0]) != pk(survivors[1][1]) || pk(survivors[0][1]) != pk(survivors[1][0]) {
+		t.Error("survivors should be one endpoint pair in both directions")
+	}
+	for _, m := range []int{3, 5, 7, 1000003} {
+		if b.NoCurveModP(b.Symmetries(), survivors[0][0], survivors[0][1], m) {
+			t.Errorf("survivor ruled out mod %d (update the plan)", m)
+		}
+	}
+}
+
+// Venue B: the curve found by the SAT solver (saved in venueB_curve.txt) is a
+// valid 125-piece Gosper-type curve on the scale-5 island with the irrational
+// twist: it joins up, uses each digit once, fills the island, its endpoints
+// chain, and its center drawing is self-avoiding (checked through level 2).
+func TestVenueBCurve(t *testing.T) {
+	c, _, err := VenueBCurve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Pieces) != 125 || !c.EndpointsChain() {
+		t.Errorf("venue B curve: %v", c)
+	}
+	for k := 1; k <= 2; k++ {
+		if r := c.CheckCenters(k); !r.Clean() {
+			t.Errorf("level %d center drawing: %v", k, r)
+		}
+	}
+	if r := c.Tile.Report(0, 0); !r.Tiles || !r.Connected {
+		t.Errorf("island: %v", r)
+	}
+}
+
+// Face view of island curves: one triangle per piece (entry, center, exit),
+// consecutive triangles meeting at the junction between their pieces.
+func TestIslandCurveFaces(t *testing.T) {
+	c, _, err := VenueBCurve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	faces := c.Faces(1)
+	if len(faces) != 125 {
+		t.Fatalf("%d faces, want 125", len(faces))
+	}
+	for i := 0; i+1 < len(faces); i++ {
+		if faces[i][2].dist(faces[i+1][0]) > 1e-9 {
+			t.Fatalf("faces %d and %d don't meet at their junction", i, i+1)
+		}
+	}
+	if err := RenderFacesPNG(faces, DefaultFaceStyle, t.TempDir()+"/f.png", 64); err != nil {
+		t.Fatal(err)
 	}
 }

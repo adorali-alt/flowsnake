@@ -127,6 +127,15 @@ type CurveSearchStats struct {
 	DepthHist  map[int]int // longest chain reached -> number of endpoint pairs
 	MaxDepth   int
 	HitLimit   int // endpoint pairs whose search hit the node limit
+	// two-ended search diagnostics
+	TailDepth     int // deepest backward table built
+	JoinTries     int // forward states close enough to the end to try a join
+	JunctionKnown int // ...of which the junction starts some backward chain
+	// parity diagnostics
+	ParityPairs    int // endpoint pairs whose can-follow graph is two-colorable
+	ParityMaxDepth int // longest chain among those pairs
+	Disconnected   int // endpoint pairs whose can-follow graph is disconnected (no curve possible)
+	RuledOut       int // endpoint pairs skipped because the mod-2 invariant proves no curve
 }
 
 func SolveIslandCurves(t *DigitTile, maxSolutions, nodeLimit int) ([]*IslandCurve, int) {
@@ -157,6 +166,14 @@ type CurveFilters struct {
 	SelfAvoid        bool                    // level-1 drawing must be self-avoiding: new junction points, no touching segments
 	PerPair          int                     // curves to collect per endpoint pair (default 1)
 	Accept           func(*IslandCurve) bool // extra check on complete curves (e.g. the level-2 drawing)
+	// BackwardTable > 0 enables the two-ended search: chains of the last
+	// pieces into q are listed first (by start junction and sub-islands
+	// used, up to this many entries), and the forward search joins one as
+	// soon as the remaining sub-islands match.
+	BackwardTable int
+	// Mod2Invariant skips endpoint pairs that the mod-2 potential invariant
+	// (islandinvariant.go) proves have no curve.
+	Mod2Invariant bool
 }
 
 // isSpecial reports whether x is fixed by a non-identity lattice symmetry up
@@ -204,80 +221,17 @@ func (t *DigitTile) chains(p, q []float64) bool {
 // SolveCurvesFiltered is SolveCurvesWith with endpoint filters.
 func SolveCurvesFiltered(t *DigitTile, orient [][][]int, f CurveFilters, maxSolutions, nodeLimit int) ([]*IslandCurve, CurveSearchStats) {
 	stats := CurveSearchStats{DepthHist: map[int]int{}}
-	canon := t.toCart(f.Canonical)
 	syms := t.toCart(orient)
-	n := t.n
 	nd := len(t.D)
 	// candidate endpoints from (first piece, last piece) choices
 	type pq struct{ p, q []float64 }
 	var cands []pq
-	seen := map[[2]pkey]bool{}
-	ident := make([][]float64, n)
-	for i := range ident {
-		ident[i] = make([]float64, n)
-		ident[i][i] = 1
-	}
-	for d1 := 0; d1 < nd; d1++ {
-		for g1 := range syms {
-			for _, r1 := range []bool{false, true} {
-				for d2 := 0; d2 < nd; d2++ {
-					if d2 == d1 {
-						continue
-					}
-					for g2 := range syms {
-						for _, r2 := range []bool{false, true} {
-							// unknowns z = (p, q): A p - g1·e1 = d1, A q - g2·e2 = d2
-							m := make([][]float64, 2*n)
-							for i := range m {
-								m[i] = make([]float64, 2*n)
-							}
-							for i := 0; i < n; i++ {
-								for j := 0; j < n; j++ {
-									m[i][j] += t.ac[i][j]
-									m[n+i][n+j] += t.ac[i][j]
-									if r1 { // first piece reversed: starts at A⁻¹(g1 q + d1)
-										m[i][n+j] -= syms[g1][i][j]
-									} else {
-										m[i][j] -= syms[g1][i][j]
-									}
-									if r2 { // last piece reversed: ends at A⁻¹(g2 p + d2)
-										m[n+i][j] -= syms[g2][i][j]
-									} else {
-										m[n+i][n+j] -= syms[g2][i][j]
-									}
-								}
-							}
-							rhs := append(t.cart(t.D[d1]), t.cart(t.D[d2])...)
-							if math.Abs(detF(m)) < 1e-9 {
-								continue
-							}
-							z := matVecF(invert(m), rhs)
-							p, q := z[:n], z[n:]
-							if normF(subF(p, q)) < 1e-6 {
-								continue
-							}
-							if f.RequireChain && !t.chains(p, q) {
-								continue
-							}
-							if f.SpecialEndpoints && !(t.isSpecial(p) && t.isSpecial(q)) {
-								continue
-							}
-							k := [2]pkey{pk(p), pk(q)}
-							for _, sc := range canon {
-								k2 := [2]pkey{pk(matVecF(sc, p)), pk(matVecF(sc, q))}
-								if lessPair(k2, k) {
-									k = k2
-								}
-							}
-							if !seen[k] {
-								seen[k] = true
-								cands = append(cands, pq{p, q})
-							}
-						}
-					}
-				}
-			}
+	for _, e := range endpointPairs(t, orient, f) {
+		if f.Mod2Invariant && t.NoCurveMod2(orient, e[0], e[1]) {
+			stats.RuledOut++
+			continue
 		}
+		cands = append(cands, pq{e[0], e[1]})
 	}
 	stats.Candidates = len(cands)
 	sort.Slice(cands, func(a, b int) bool {
@@ -295,10 +249,13 @@ func SolveCurvesFiltered(t *DigitTile, orient [][][]int, f CurveFilters, maxSolu
 	// Search each endpoint pair independently (in parallel); results are
 	// collected in endpoint order, so the output is deterministic.
 	type pairResult struct {
-		sols     []*IslandCurve
-		MaxDepth int
-		hitLimit bool
+		sols                            []*IslandCurve
+		MaxDepth                        int
+		hitLimit                        bool
+		tailDepth, tries, knownJunction int
+		parity, disconnected            bool
 	}
+	t.Neighbors() // computed lazily; do it once before the parallel search
 	searchPair := func(e pq) pairResult {
 		var ps pairResult
 		c := &IslandCurve{Tile: t, Syms: syms, P: e.p, Q: e.q}
@@ -326,12 +283,215 @@ func SolveCurvesFiltered(t *DigitTile, orient [][][]int, f CurveFilters, maxSolu
 		// state that failed after a complete search can be skipped.
 		type state struct {
 			at      pkey
-			used    uint64
-			visited uint64 // order-independent hash of visited junction points
+			used    [2]uint64 // digits used so far (up to 128 digits)
+			visited uint64    // order-independent hash of visited junction points
 		}
 		perPair := max(1, f.PerPair)
 		failed := map[state]bool{}
-		var usedMask, visitHash uint64
+		var usedMask [2]uint64
+		var visitHash uint64
+		if nd > 128 {
+			panic("curve search supports up to 128 digits")
+		}
+		// pruning data: the "can follow" graph (sub-island j can follow i when
+		// a piece in i ends where a piece in j starts), used undirected for
+		// connectivity, and its two-coloring when it has one (parity).
+		touch := make([][]int, nd)
+		{
+			startDigits := map[pkey]map[int]bool{}
+			for pc := range endOf {
+				s0, _ := c.ends(pc)
+				k := pk(s0)
+				if startDigits[k] == nil {
+					startDigits[k] = map[int]bool{}
+				}
+				startDigits[k][pc.Digit] = true
+			}
+			und := make([]map[int]bool, nd)
+			for i := range und {
+				und[i] = map[int]bool{}
+			}
+			for pc, en := range endOf {
+				for j := range startDigits[pk(en)] {
+					if j != pc.Digit {
+						und[pc.Digit][j] = true
+						und[j][pc.Digit] = true
+					}
+				}
+			}
+			for i := 0; i < nd; i++ {
+				for j := range und[i] {
+					touch[i] = append(touch[i], j)
+				}
+				sort.Ints(touch[i])
+			}
+		}
+		color := make([]int, nd) // two-coloring of the can-follow graph, if any
+		parity := true
+		for i := range color {
+			color[i] = -1
+		}
+		color[0] = 0
+		cq := []int{0}
+		colored := 1
+		for len(cq) > 0 {
+			i := cq[0]
+			cq = cq[1:]
+			for _, j := range touch[i] {
+				if color[j] < 0 {
+					color[j] = 1 - color[i]
+					colored++
+					cq = append(cq, j)
+				} else if color[j] == color[i] {
+					parity = false
+				}
+			}
+		}
+		disconnected := colored < nd
+		if disconnected {
+			parity = false // no curve; the connectivity check prunes it at once
+		}
+		// Two-ended search: list chains of the last pieces into q, keyed by
+		// their start junction and the sub-islands they use, level by level
+		// until the table reaches its size cap.
+		type tailKey struct {
+			at   pkey
+			used [2]uint64
+		}
+		tails := map[tailKey][]CurvePiece{}
+		tailPoints := map[pkey]bool{}
+		tailDepth := 0
+		if f.BackwardTable > 0 {
+			byEnd := map[pkey][]CurvePiece{}
+			startOf := map[CurvePiece][]float64{}
+			for pc, en := range endOf {
+				byEnd[pk(en)] = append(byEnd[pk(en)], pc)
+			}
+			for pcs := range byEnd {
+				sort.Slice(byEnd[pcs], func(a, b int) bool {
+					x, y := byEnd[pcs][a], byEnd[pcs][b]
+					if x.Digit != y.Digit {
+						return x.Digit < y.Digit
+					}
+					if x.Sym != y.Sym {
+						return x.Sym < y.Sym
+					}
+					return !x.Rev && y.Rev
+				})
+			}
+			for pc := range endOf {
+				s0, _ := c.ends(pc)
+				startOf[pc] = s0
+			}
+			type tail struct {
+				at    pkey
+				used  [2]uint64
+				chain []CurvePiece // in forward order
+			}
+			level := []tail{{at: qKey}}
+			for depth := 1; depth < nd; depth++ {
+				var next []tail
+				seenLevel := map[tailKey]bool{}
+				for _, tl := range level {
+					for _, pc := range byEnd[tl.at] {
+						if tl.used[pc.Digit/64]&(1<<uint(pc.Digit%64)) != 0 {
+							continue
+						}
+						u := tl.used
+						u[pc.Digit/64] |= 1 << uint(pc.Digit%64)
+						k := tailKey{pk(startOf[pc]), u}
+						if seenLevel[k] {
+							continue
+						}
+						seenLevel[k] = true
+						chain := append([]CurvePiece{pc}, tl.chain...)
+						next = append(next, tail{k.at, u, chain})
+					}
+				}
+				if len(next) == 0 || len(tails)+len(next) > f.BackwardTable {
+					break
+				}
+				for _, tl := range next {
+					tails[tailKey{tl.at, tl.used}] = tl.chain
+					tailPoints[tl.at] = true
+				}
+				level = next
+				tailDepth = depth
+			}
+		}
+		var fullMask [2]uint64
+		for d := 0; d < nd; d++ {
+			fullMask[d/64] |= 1 << uint(d%64)
+		}
+
+		canEnd := make([]bool, nd)
+		for pc, en := range endOf {
+			if pk(en) == qKey {
+				canEnd[pc.Digit] = true
+			}
+		}
+		// canFinish: the unused sub-islands must stay connected to the current
+		// piece through touching sub-islands, and one of them must be able to
+		// hold the final piece (ending at q).
+		canFinish := func(cur int) bool {
+			unused := 0
+			endOK := false
+			var cnt [2]int
+			for d := 0; d < nd; d++ {
+				if !used[d] {
+					unused++
+					endOK = endOK || canEnd[d]
+					if parity {
+						cnt[color[d]]++
+					}
+				}
+			}
+			if unused == 0 {
+				return true
+			}
+			if !endOK {
+				return false
+			}
+			if parity {
+				// the rest of the path alternates colors, starting opposite to cur
+				c1 := 1 - color[cur]
+				if cnt[c1] != (unused+1)/2 || cnt[1-c1] != unused/2 {
+					return false
+				}
+				lastColor := c1
+				if unused%2 == 0 {
+					lastColor = 1 - c1
+				}
+				ok := false
+				for d := 0; d < nd && !ok; d++ {
+					ok = !used[d] && canEnd[d] && color[d] == lastColor
+				}
+				if !ok {
+					return false
+				}
+			}
+			seen := make([]bool, nd)
+			queue := []int{}
+			for _, j := range touch[cur] {
+				if !used[j] && !seen[j] {
+					seen[j] = true
+					queue = append(queue, j)
+				}
+			}
+			reached := len(queue)
+			for len(queue) > 0 {
+				i := queue[0]
+				queue = queue[1:]
+				for _, j := range touch[i] {
+					if !used[j] && !seen[j] {
+						seen[j] = true
+						reached++
+						queue = append(queue, j)
+					}
+				}
+			}
+			return reached == unused
+		}
 		visited := map[pkey]bool{pk(e.p): true}
 		pts := [][]float64{e.p}
 		hashPt := func(k pkey) uint64 {
@@ -386,13 +546,48 @@ func SolveCurvesFiltered(t *DigitTile, orient [][][]int, f CurveFilters, maxSolu
 				found++
 				return found >= perPair || len(ps.sols) >= maxSolutions, true
 			}
+			if tailDepth > 0 && nd-len(path) <= tailDepth {
+				ps.tries++
+				if tailPoints[at] {
+					ps.knownJunction++
+				}
+				rest := [2]uint64{fullMask[0] &^ usedMask[0], fullMask[1] &^ usedMask[1]}
+				if chain, ok := tails[tailKey{at, rest}]; ok {
+					full := append(append([]CurvePiece(nil), path...), chain...)
+					cand := &IslandCurve{Tile: t, Syms: syms, P: e.p, Q: e.q, Pieces: full}
+					if f.Accept == nil || f.Accept(cand) {
+						ps.sols = append(ps.sols, cand)
+						found++
+						if len(full) > ps.MaxDepth {
+							ps.MaxDepth = len(full)
+						}
+						return found >= perPair || len(ps.sols) >= maxSolutions, true
+					}
+				}
+			}
+			if len(path) > 0 && !canFinish(path[len(path)-1].Digit) {
+				return false, false
+			}
 			st := state{at, usedMask, visitHash}
 			if failed[st] {
 				return false, false
 			}
 			tried := map[[2]interface{}]bool{}
 			anyBelow := false
-			for _, pc := range byStart[at] {
+			// Warnsdorff's rule: try sub-islands with the fewest unused
+			// neighbors first (they're the likeliest to get stranded).
+			opts := append([]CurvePiece(nil), byStart[at]...)
+			freeNb := func(d int) int {
+				n := 0
+				for _, j := range touch[d] {
+					if !used[j] {
+						n++
+					}
+				}
+				return n
+			}
+			sort.SliceStable(opts, func(a, b int) bool { return freeNb(opts[a].Digit) < freeNb(opts[b].Digit) })
+			for _, pc := range opts {
 				if used[pc.Digit] {
 					continue
 				}
@@ -411,7 +606,7 @@ func SolveCurvesFiltered(t *DigitTile, orient [][][]int, f CurveFilters, maxSolu
 				}
 
 				used[pc.Digit] = true
-				usedMask |= 1 << uint(pc.Digit)
+				usedMask[pc.Digit/64] |= 1 << uint(pc.Digit%64)
 				path = append(path, pc)
 				if f.SelfAvoid {
 					visited[next] = true
@@ -426,7 +621,7 @@ func SolveCurvesFiltered(t *DigitTile, orient [][][]int, f CurveFilters, maxSolu
 				}
 				path = path[:len(path)-1]
 				used[pc.Digit] = false
-				usedMask &^= 1 << uint(pc.Digit)
+				usedMask[pc.Digit/64] &^= 1 << uint(pc.Digit%64)
 				anyBelow = anyBelow || any
 				if stop {
 					return true, anyBelow
@@ -439,6 +634,9 @@ func SolveCurvesFiltered(t *DigitTile, orient [][][]int, f CurveFilters, maxSolu
 		}
 		dfs(pk(e.p), e.p)
 		ps.hitLimit = nodes > nodeLimit
+		ps.tailDepth = tailDepth
+		ps.parity = parity
+		ps.disconnected = disconnected
 		return ps
 	}
 	results := make([]pairResult, len(cands))
@@ -464,6 +662,16 @@ func SolveCurvesFiltered(t *DigitTile, orient [][][]int, f CurveFilters, maxSolu
 		stats.MaxDepth = max(stats.MaxDepth, r.MaxDepth)
 		if r.hitLimit {
 			stats.HitLimit++
+		}
+		stats.TailDepth = max(stats.TailDepth, r.tailDepth)
+		stats.JoinTries += r.tries
+		stats.JunctionKnown += r.knownJunction
+		if r.disconnected {
+			stats.Disconnected++
+		}
+		if r.parity {
+			stats.ParityPairs++
+			stats.ParityMaxDepth = max(stats.ParityMaxDepth, r.MaxDepth)
 		}
 		for _, c := range r.sols {
 			if len(sols) < maxSolutions {
@@ -686,4 +894,105 @@ func (c *IslandCurve) CheckCenters(k int) IntersectionReport {
 	r := CheckSelfIntersection(pts, 1e-9)
 	r.Outside = 0
 	return r
+}
+
+// endpointPairs lists candidate endpoint pairs (p, q) from every choice of
+// first and last piece, after the filters, in a fixed order.
+func endpointPairs(t *DigitTile, orient [][][]int, f CurveFilters) [][2][]float64 {
+	canon := t.toCart(f.Canonical)
+	syms := t.toCart(orient)
+	n := t.n
+	nd := len(t.D)
+	type pq struct{ p, q []float64 }
+	var cands []pq
+	seen := map[[2]pkey]bool{}
+	ident := make([][]float64, n)
+	for i := range ident {
+		ident[i] = make([]float64, n)
+		ident[i][i] = 1
+	}
+	for d1 := 0; d1 < nd; d1++ {
+		for g1 := range syms {
+			for _, r1 := range []bool{false, true} {
+				for d2 := 0; d2 < nd; d2++ {
+					if d2 == d1 {
+						continue
+					}
+					for g2 := range syms {
+						for _, r2 := range []bool{false, true} {
+							// unknowns z = (p, q): A p - g1·e1 = d1, A q - g2·e2 = d2
+							m := make([][]float64, 2*n)
+							for i := range m {
+								m[i] = make([]float64, 2*n)
+							}
+							for i := 0; i < n; i++ {
+								for j := 0; j < n; j++ {
+									m[i][j] += t.ac[i][j]
+									m[n+i][n+j] += t.ac[i][j]
+									if r1 { // first piece reversed: starts at A⁻¹(g1 q + d1)
+										m[i][n+j] -= syms[g1][i][j]
+									} else {
+										m[i][j] -= syms[g1][i][j]
+									}
+									if r2 { // last piece reversed: ends at A⁻¹(g2 p + d2)
+										m[n+i][j] -= syms[g2][i][j]
+									} else {
+										m[n+i][n+j] -= syms[g2][i][j]
+									}
+								}
+							}
+							rhs := append(t.cart(t.D[d1]), t.cart(t.D[d2])...)
+							if math.Abs(detF(m)) < 1e-9 {
+								continue
+							}
+							z := matVecF(invert(m), rhs)
+							p, q := z[:n], z[n:]
+							if normF(subF(p, q)) < 1e-6 {
+								continue
+							}
+							if f.RequireChain && !t.chains(p, q) {
+								continue
+							}
+							if f.SpecialEndpoints && !(t.isSpecial(p) && t.isSpecial(q)) {
+								continue
+							}
+							k := [2]pkey{pk(p), pk(q)}
+							for _, sc := range canon {
+								k2 := [2]pkey{pk(matVecF(sc, p)), pk(matVecF(sc, q))}
+								if lessPair(k2, k) {
+									k = k2
+								}
+							}
+							if !seen[k] {
+								seen[k] = true
+								cands = append(cands, pq{p, q})
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	sort.Slice(cands, func(a, b int) bool {
+		ka, kb := [2]pkey{pk(cands[a].p), pk(cands[a].q)}, [2]pkey{pk(cands[b].p), pk(cands[b].q)}
+		return lessPair(ka, kb)
+	})
+	out := make([][2][]float64, len(cands))
+	for i, c := range cands {
+		out[i] = [2][]float64{c.p, c.q}
+	}
+	return out
+}
+
+// Faces gives each level-k piece one triangle, the analog of the face model's
+// triangle per cell: the piece's entry point, its center, and its exit point,
+// in curve order (consecutive triangles meet at the junction between pieces).
+func (c *IslandCurve) Faces(k int) [][3]vec3 {
+	j := c.Points(k)
+	ctr := c.CenterPoints(k)
+	faces := make([][3]vec3, len(ctr))
+	for i := range ctr {
+		faces[i] = [3]vec3{asVec3(j[i]), asVec3(ctr[i]), asVec3(j[i+1])}
+	}
+	return faces
 }

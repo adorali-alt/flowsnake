@@ -194,27 +194,36 @@ func (t *DigitTile) computeNeighbors() {
 		t.rho = 0
 		return
 	}
-	edges := make([][]int, m) // successor indices with multiplicity
+	// weighted successors (edge multiplicities merged)
+	type wedge struct {
+		j int
+		w float64
+	}
+	edges := make([][]wedge, m)
 	for i, l := range t.neighbors {
 		al := matVecI(t.A, l)
+		count := map[int]float64{}
 		for _, d := range t.D {
 			for _, d2 := range t.D {
 				if j, ok := t.nbIndex[keyI(addI(al, subI(d2, d)))]; ok {
-					edges[i] = append(edges[i], j)
+					count[j]++
 				}
 			}
+		}
+		for j, w := range count {
+			edges[i] = append(edges[i], wedge{j, w})
 		}
 	}
 	v := make([]float64, m)
 	for i := range v {
 		v[i] = 1
 	}
-	lambda := 0.0
-	for it := 0; it < 5000; it++ {
+	lambda, prev := 0.0, -1.0
+	for it := 0; it < 20000; it++ {
 		w := append([]float64(nil), v...)
 		for i := range v {
-			for _, j := range edges[i] {
-				w[i] += v[j]
+			for _, e := range edges[i] {
+				w[i] += e.w * v[e.j]
 			}
 		}
 		s := 0.0
@@ -225,6 +234,10 @@ func (t *DigitTile) computeNeighbors() {
 			w[i] /= s
 		}
 		v, lambda = w, s
+		if it > 50 && math.Abs(lambda-prev) < 1e-13 {
+			break
+		}
+		prev = lambda
 	}
 	t.rho = lambda - 1
 }
@@ -1157,4 +1170,30 @@ func CubeTile() *DigitTile {
 			return 2 * math.Max(math.Abs(x[0]), math.Max(math.Abs(x[1]), math.Abs(x[2])))
 		},
 	}
+}
+
+// BCCTileFromMap builds the island for a Cartesian integer similarity ac of
+// the BCC lattice, with the digits closest to Escher's solid.
+func BCCTileFromMap(name string, ac [][]int) (*DigitTile, error) {
+	lat, ok := cartToLattice(bccBasis, ac)
+	if !ok {
+		return nil, fmt.Errorf("%s: the map doesn't preserve the BCC lattice", name)
+	}
+	det := detInt(lat)
+	probe := &DigitTile{Basis: bccBasis, A: lat, Gauge: escherGauge, n: 3, det: det, adj: adjugate(lat)}
+	probe.bm = [][]float64{{4, 0, 2}, {0, 4, 2}, {0, 0, 2}}
+	probe.bmInv = invert(probe.bm)
+	probe.ac = intToF(ac)
+	probe.acInv = invert(probe.ac)
+	probe.scale = math.Cbrt(abs(float64(det)))
+	sets := GaugeDigitSets(probe, 1)
+	t := &DigitTile{Name: name, Basis: bccBasis, A: lat, D: sets[0], Sym: bccSymmetries(), Gauge: escherGauge}
+	return t, t.Init()
+}
+
+// VenueBTile is the scale-5 island with an irrational twist: the quaternion
+// q = 2 + k gives x -> q·x·q̄, a rotation by about 53.13° (cos = 3/5) about
+// the z axis (a 4-fold axis of Escher's solid) combined with scaling by 5.
+func VenueBTile() (*DigitTile, error) {
+	return BCCTileFromMap("scale 5, 53.13° twist (q = 2 + k)", [][]int{{3, -4, 0}, {4, 3, 0}, {0, 0, 5}})
 }

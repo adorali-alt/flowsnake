@@ -13,7 +13,7 @@ usage() {
 ./run <command> [extra flags]
 
 Space-filling curves on Escher's solid (Go, in gemini-assisted-rendering/).
-Viewer: the solid rotates on its own, scroll to zoom, close the window to quit.
+Viewer: drag to rotate, scroll to zoom, space toggles spinning, close the window to quit.
 Outputs (.glb models, L-system text) go to out/.
 
 Commands
@@ -31,11 +31,11 @@ Commands
 
 Useful extra flags (later flags override the defaults)
   -level N        refinement level (faces/sierpinski/cells); 4+ gets dense
-  -render MODE    faces only: faces | lines (through cell centers) | junctions
-  -opacity X      faces only: triangle opacity 0-1 (default 0.35)
-  -cycles N       faces only: repeat the rainbow N times along the curve
+  -render MODE    faces, gosper3d: faces (one triangle per piece) | lines (through centers); faces also junctions
+  -opacity X      faces, gosper3d: triangle opacity 0-1 (default 0.35)
+  -cycles N       faces, gosper3d: repeat the rainbow N times along the curve
   -table N        faces only: rule table 0-46655 (0 default, 1262 ranks most regular)
-  -twist T        gosper3d only: none | 120 | 90
+  -twist T        gosper3d only: none | 120 | 90 (27 pieces) | venueB (125 pieces, irrational twist)
   -check          print continuity / repeat / self-intersection checks per level
   -png FILE       also save a snapshot of the line view
   -headless       compute and export without opening a window
