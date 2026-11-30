@@ -1,12 +1,19 @@
-# flowsnake-game
+# flowsnake
 
-A just-for-fun search for a 3D version of the Gosper curve (the "flowsnake"): a
+Just for fun. Finds and renders a 3D version of the Gosper curve (the "flowsnake"): a
 curve that fills [Escher's solid](https://mathworld.wolfram.com/EschersSolid.html)
 the way the Gosper curve fills its hexagon-like island.
 
 The 3D work is in Go, in `gemini-assisted-rendering/`. It searches for the curves,
 shows them in a 3D viewer, and exports `.glb` models and L-system rules. The
 original 2D/3D Python solver lives in `gosper-finder/`.
+
+<img width="355" height="270" alt="Screenshot 2026-11-29 at 7 09 00 PM" src="https://github.com/user-attachments/assets/cffbf369-5cbf-4a1e-9e5b-f23b3d0d8813" />
+
+<img width="355" height="332" alt="Screenshot 2026-11-29 at 7 10 11 PM" src="https://github.com/user-attachments/assets/974bf321-7466-4b8f-b38b-188996c9c8e2" />
+
+<img width="369" height="330" alt="Screenshot 2026-11-29 at 7 10 48 PM" src="https://github.com/user-attachments/assets/154fefb5-8b3c-41f1-a836-9b924d1ccfa3" />
+
 
 ## Requirements
 
