@@ -10,7 +10,7 @@ original 2D/3D Python solver lives in `gosper-finder/`.
 
 ## Requirements
 
-- Go 1.25 or newer: `brew install go`
+- Go 1.26 or newer: `brew install go`
 - A display for the viewer (`-headless` runs without one)
 
 ## Running
