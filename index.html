@@ -5,13 +5,111 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flowsnake charts</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+  :root { --bg: #ffffff; --fg: #1d1d22; --muted: #5d5d66; --stage: #15151a; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111114; --fg: #e8e8ec; --muted: #a0a0aa; } }
+  body { background: var(--bg); color: var(--fg); font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+  a { color: inherit; }
+  #stage { position: relative; width: 100%; aspect-ratio: 1; max-height: 80vh; background: var(--stage); border-radius: 6px; overflow: hidden; touch-action: none; }
+  #stage canvas { display: block; width: 100%; height: 100%; }
+  #hint, #status { position: absolute; left: 0.75rem; font: 12px ui-monospace, monospace; color: #c8c8d0; pointer-events: none; }
+  #hint { top: 0.5rem; }
+  #status { bottom: 0.5rem; }
+  .note { color: var(--muted); font-size: 0.9rem; }
 </style>
 </head>
 <body>
 <h1>Flowsnake charts</h1>
 <ol>
-  <li><a href="charts/gosper3d_venueB.png">3D Gosper-type curve, venue B</a>: 125 pieces with an irrational twist, filling a space-tiling fractal island grown from Escher's solid (level 2, one triangle per piece, rainbow along the curve). Make it with <code>./run gosper3d -twist venueB</code>.</li>
+  <li><a href="#viewer">3D Gosper-type curve, venue B: interactive model</a> (<a href="charts/gosper3d_venueB.glb">.glb</a>)</li>
+  <li><a href="charts/gosper3d_venueB.png">3D Gosper-type curve, venue B: still image</a></li>
 </ol>
+
+<h2 id="viewer">3D Gosper-type curve, venue B</h2>
+<div id="stage">
+  <div id="hint">drag: rotate &nbsp; scroll: zoom &nbsp; space: spin on/off</div>
+  <div id="status">loading model…</div>
+</div>
+<p class="note">125 pieces with an irrational twist, filling a space-tiling fractal island grown from Escher's solid.
+Level 2, one triangle per piece, rainbow along the curve. Make it with <code>./run gosper3d -twist venueB</code>.</p>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const stage = document.getElementById('stage');
+const status = document.getElementById('status');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setClearColor(0x15151a);
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.enablePan = false;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 1.5;
+controls.addEventListener('start', () => { controls.autoRotate = false; });
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
+    e.preventDefault();
+    controls.autoRotate = !controls.autoRotate;
+  }
+});
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage);
+resize();
+
+new GLTFLoader().load('charts/gosper3d_venueB.glb', (gltf) => {
+  const root = gltf.scene;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    // The program writes display colors; glTF treats vertex colors as linear, so convert back.
+    const col = o.geometry.getAttribute('color');
+    const c = new THREE.Color();
+    for (let i = 0; i < col.count; i++) {
+      c.setRGB(col.getX(i), col.getY(i), col.getZ(i)).convertSRGBToLinear();
+      col.setXYZ(i, c.r, c.g, c.b);
+    }
+    // Unlit, double-sided, see-through ribbon like the native viewer.
+    o.material = new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false,
+    });
+  });
+  const box = new THREE.Box3().setFromObject(root);
+  const center = box.getCenter(new THREE.Vector3());
+  const radius = box.getSize(new THREE.Vector3()).length() / 2;
+  root.position.sub(center);
+  scene.add(root);
+  camera.position.set(0, 0, radius * 2.6);
+  controls.minDistance = radius * 0.3;
+  controls.maxDistance = radius * 8;
+  controls.update();
+  status.textContent = '';
+}, undefined, (err) => {
+  status.textContent = 'could not load the model';
+  console.error(err);
+});
+
+renderer.setAnimationLoop(() => {
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
 </body>
 </html>
