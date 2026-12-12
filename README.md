@@ -65,6 +65,7 @@ Add these after the command. They override the command's defaults.
 | `-check` | Print continuity, repeat and self-intersection checks for each level. |
 | `-png FILE` | Also save a snapshot of the line view as an image (for `faces`, add `-render lines`). |
 | `-headless` | Compute and export without opening a window. |
+| `-ghost FILE` | `faces` and `gosper3d`: also save the curve's host as a `.glb` (outer surface plus every cell's edges): the face model's tetrahedra at its level, or the island curve's 125 (or 27) level-1 copies of Escher's solid. |
 | `-solid FILE` | Also save Escher's solid's surface (48 triangles, same coordinates as every model) as a `.glb`. |
 
 ### Without the runner

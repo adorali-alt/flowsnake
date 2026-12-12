@@ -562,3 +562,31 @@ func TestEscherSurfaceClosed(t *testing.T) {
 		}
 	}
 }
+
+// Each level-1 piece of the venue B curve lives in its own small copy of
+// Escher's solid: it enters and leaves at vertices of that copy.
+func TestVenueBHostCells(t *testing.T) {
+	c, _, err := VenueBCurve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pts := c.Points(1)
+	near := func(a vec3, set []vec3) bool {
+		for _, b := range set {
+			if math.Abs(a[0]-b[0])+math.Abs(a[1]-b[1])+math.Abs(a[2]-b[2]) < 1e-9 {
+				return true
+			}
+		}
+		return false
+	}
+	for i := range c.Pieces {
+		cell := c.HostCell(i)
+		if !near(asVec3(pts[i]), cell) || !near(asVec3(pts[i+1]), cell) {
+			t.Fatalf("piece %d: entry %v / exit %v not vertices of its cell", i, pts[i], pts[i+1])
+		}
+	}
+	fill, edges := c.Host(1)
+	if len(fill) == 0 || len(edges) == 0 {
+		t.Fatalf("empty host: %d fill, %d edges", len(fill), len(edges))
+	}
+}

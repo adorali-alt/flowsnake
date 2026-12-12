@@ -25,37 +25,48 @@
 <body>
 <h1>Flowsnake charts</h1>
 <ol>
-  <li><a href="#viewer">3D Gosper-type curve, venue B: interactive viewer</a></li>
-  <li>Ribbon (one edge-continuous band through every piece):
+  <li><a href="#viewer">Interactive viewer</a> (each curve shown inside its host)</li>
+  <li>Face model, a path through Escher's solid's tetrahedra:
+    level 1 <a href="charts/faces_l1.glb">.glb</a> (<a href="charts/faces_l1_host.glb">host</a>);
+    level 2 <a href="charts/faces_l2.glb">.glb</a> (<a href="charts/faces_l2_host.glb">host</a>);
+    level 3 <a href="charts/faces_l3.glb">.glb</a> (<a href="charts/faces_l3_host.glb">host</a>)</li>
+  <li>Venue B Gosper-type curve, host (125 small copies of Escher's solid): <a href="charts/gosper3d_venueB_host.glb">.glb</a></li>
+  <li>Venue B ribbon (one edge-continuous band through every piece):
     level 1 <a href="charts/gosper3d_venueB_ribbon_l1.png">image</a>, <a href="charts/gosper3d_venueB_ribbon_l1.glb">.glb</a>;
     level 2 <a href="charts/gosper3d_venueB_ribbon_l2.glb">.glb</a></li>
-  <li>Faces (one triangle per piece):
+  <li>Venue B faces (one triangle per piece):
     level 1 <a href="charts/gosper3d_venueB_faces_l1.glb">.glb</a>;
     level 2 <a href="charts/gosper3d_venueB.png">image</a>, <a href="charts/gosper3d_venueB.glb">.glb</a></li>
 </ol>
 
-<h2 id="viewer">3D Gosper-type curve, venue B</h2>
+<h2 id="viewer">Viewer</h2>
 <div class="controls">
   <label>Model
     <select id="model">
-      <option value="charts/gosper3d_venueB_ribbon_l1.glb">Ribbon, level 1 (125 pieces)</option>
-      <option value="charts/gosper3d_venueB_ribbon_l2.glb">Ribbon, level 2 (15,625 pieces)</option>
-      <option value="charts/gosper3d_venueB_faces_l1.glb">Faces, level 1</option>
-      <option value="charts/gosper3d_venueB.glb">Faces, level 2</option>
+      <optgroup label="Face model: path through Escher's solid's tetrahedra">
+        <option value="charts/faces_l1.glb" data-host="charts/faces_l1_host.glb">Face model, level 1 (48 cells)</option>
+        <option value="charts/faces_l2.glb" data-host="charts/faces_l2_host.glb">Face model, level 2 (384 cells)</option>
+        <option value="charts/faces_l3.glb" data-host="charts/faces_l3_host.glb">Face model, level 3 (3,072 cells)</option>
+      </optgroup>
+      <optgroup label="Venue B: Gosper-type curve on its island">
+        <option value="charts/gosper3d_venueB_ribbon_l1.glb" data-host="charts/gosper3d_venueB_host.glb" selected>Venue B ribbon, level 1 (125 pieces)</option>
+        <option value="charts/gosper3d_venueB_ribbon_l2.glb" data-host="charts/gosper3d_venueB_host.glb">Venue B ribbon, level 2 (15,625 pieces)</option>
+        <option value="charts/gosper3d_venueB_faces_l1.glb" data-host="charts/gosper3d_venueB_host.glb">Venue B faces, level 1</option>
+        <option value="charts/gosper3d_venueB.glb" data-host="charts/gosper3d_venueB_host.glb">Venue B faces, level 2</option>
+      </optgroup>
     </select>
   </label>
   <button id="play" type="button">Trace</button>
-  <button id="solid" type="button" aria-pressed="true">Hide solid</button>
+  <button id="solid" type="button" aria-pressed="true">Hide host</button>
   <label class="trace">Path shown <input id="trace" type="range" min="0" max="1000" step="any" value="1000"></label>
 </div>
 <div id="stage">
-  <div id="hint">drag: rotate &nbsp; scroll: zoom &nbsp; space: spin on/off &nbsp; S: solid on/off</div>
+  <div id="hint">drag: rotate &nbsp; scroll: zoom &nbsp; space: spin on/off &nbsp; H: host on/off</div>
   <div id="status">loading model…</div>
 </div>
-<p class="note">125 pieces with an irrational twist, filling a space-tiling fractal island grown from Escher's solid; rainbow from start (red) to end (violet).
-The ribbon is the face model's technique applied to this curve: each piece contributes its triangle (entry, center, exit) and a bridge to the next piece's center, so every triangle shares an edge with the next and the band never crosses itself.
-Drag the slider or press Trace to draw the path from its start. The ghost shape is Escher's solid, the island's starting shape (about 84% overlap), shown so you can see how the curve sits in its host; toggle it with the Solid button or S.
-Make them with <code>./run gosper3d -twist venueB -render ribbon -level 1</code> (or <code>-level 2</code>, or the default faces view).</p>
+<p class="note">Each curve is drawn inside its <em>host</em>, the cells its pieces fill, as a faint ghost (toggle with the Host button or H). Rainbow runs from start (red) to end (violet); drag the slider or press Trace to draw the path from its start.</p>
+<p class="note"><strong>Face model</strong> (<code>./run faces</code>): a path through the 48 tetrahedra (disphenoids) that make up Escher's solid, each split 8 ways per level. Every cell contributes one of its own faces, and consecutive faces share an edge; the ghost shows every cell, so each triangle sits on a face of a ghost tetrahedron.</p>
+<p class="note"><strong>Venue B</strong> (<code>./run gosper3d -twist venueB</code>): the 3D Gosper analog, 125 pieces with an irrational 53.13° twist. Like the 2D flowsnake, whose 7 segments sit in a flower of 7 small hexagons turned 19.1° from the big one, its level-1 pieces sit in 125 small copies of Escher's solid, shrunk by 5 and turned 53.13°; each piece enters and leaves at tips of its own copy. That flower of copies is the ghost here, for both levels (at level 2 each copy holds 125 smaller pieces). The ribbon gives each piece its triangle (entry, center, exit) plus a bridge to the next piece's center, so the band is edge-continuous and never crosses itself (<code>-render ribbon</code>).</p>
 
 <script type="importmap">
 { "imports": {
@@ -141,38 +152,59 @@ function prepare(root) {
       vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false,
     });
   });
-  // No recentering: every model shares Escher's solid's coordinates (centered
-  // at the origin), so the curve stays put inside the ghost solid.
+  // No recentering: every model and host shares Escher's solid's coordinates
+  // (centered at the origin), so the curve stays put inside its ghost host.
   const box = new THREE.Box3().setFromObject(root);
   root.userData.radius = box.getSize(new THREE.Vector3()).length() / 2;
   return root;
 }
 
-// Escher's solid as a ghost: a barely-there fill plus faint edges, faded in
-// and out with the Solid button (or the S key).
+// The curve's host as a ghost: a barely-there fill (the host's outer surface)
+// plus faint edges of every cell, faded in and out with the Host button or H.
+// Each model names its host file; denser hosts get fainter edges.
 const ghost = new THREE.Group();
-ghost.renderOrder = 1;
+scene.add(ghost);
 const ghostFill = new THREE.MeshBasicMaterial({ color: 0xdcdce6, transparent: true, side: THREE.DoubleSide, depthWrite: false, opacity: 0 });
 const ghostEdge = new THREE.LineBasicMaterial({ color: 0xdcdce6, transparent: true, depthWrite: false, opacity: 0 });
-const GHOST_FILL = 0.05, GHOST_EDGE = 0.22;
+const GHOST_FILL = 0.05;
+let ghostEdgeMax = 0.25;
 let ghostOn = true, ghostLevel = 0;
-loader.load('charts/escher_solid.glb', (gltf) => {
-  gltf.scene.traverse((o) => {
-    if (!o.isMesh) return;
-    ghost.add(new THREE.Mesh(o.geometry, ghostFill));
-    ghost.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 1), ghostEdge));
-  });
-  scene.add(ghost);
-});
-const solidBtn = document.getElementById('solid');
+const hostCache = new Map();
+let hostWanted = null;
+function showHost(url) {
+  hostWanted = url;
+  const done = (h) => {
+    if (hostWanted !== url) return;
+    ghost.clear();
+    ghost.add(h.group);
+    ghostEdgeMax = h.edgeOpacity;
+  };
+  if (hostCache.has(url)) return done(hostCache.get(url));
+  loader.load(url, (gltf) => {
+    const group = new THREE.Group();
+    let edges = 0;
+    gltf.scene.traverse((o) => {
+      if (o.isLineSegments) {
+        edges += o.geometry.getAttribute('position').count / 2;
+        group.add(new THREE.LineSegments(o.geometry, ghostEdge));
+      } else if (o.isMesh) {
+        group.add(new THREE.Mesh(o.geometry, ghostFill));
+      }
+    });
+    const h = { group, edgeOpacity: Math.max(0.05, 0.25 * Math.min(1, Math.sqrt(150 / Math.max(1, edges)))) };
+    hostCache.set(url, h);
+    done(h);
+  }, undefined, (err) => console.error(err));
+}
+const hostBtn = document.getElementById('solid');
 function toggleGhost() {
   ghostOn = !ghostOn;
-  solidBtn.textContent = ghostOn ? 'Hide solid' : 'Show solid';
-  solidBtn.setAttribute('aria-pressed', String(ghostOn));
+  hostBtn.textContent = ghostOn ? 'Hide host' : 'Show host';
+  hostBtn.setAttribute('aria-pressed', String(ghostOn));
 }
-solidBtn.addEventListener('click', toggleGhost);
+hostBtn.addEventListener('click', toggleGhost);
 window.addEventListener('keydown', (e) => {
-  if (e.key.toLowerCase() === 's' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) toggleGhost();
+  if (e.key.toLowerCase() === 'h' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) toggleGhost();
 });
 
 function show(url) {
@@ -204,16 +236,20 @@ function show(url) {
     console.error(err);
   });
 }
-modelSel.addEventListener('change', () => show(modelSel.value));
-show(modelSel.value);
+function pick() {
+  show(modelSel.value);
+  showHost(modelSel.selectedOptions[0].dataset.host);
+}
+modelSel.addEventListener('change', pick);
+pick();
 
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
-  // fade the ghost solid toward on/off over about half a second
+  // fade the ghost host toward on/off over about half a second
   ghostLevel = Math.max(0, Math.min(1, ghostLevel + (ghostOn ? 1 : -1) * dt * 2.5));
   ghostFill.opacity = GHOST_FILL * ghostLevel;
-  ghostEdge.opacity = GHOST_EDGE * ghostLevel;
+  ghostEdge.opacity = ghostEdgeMax * ghostLevel;
   ghost.visible = ghostLevel > 0;
   if (playing) {
     // about 20 seconds from start to end
