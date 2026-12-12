@@ -353,3 +353,19 @@ func SaveSTL(tris [][3]vec3, filename string) error {
 	}
 	return os.WriteFile(filename, buf, 0o644)
 }
+
+// EscherSurface is the surface of Escher's solid: the exterior faces of its
+// 48 disphenoid cells, in the coordinates every model is drawn in.
+func EscherSurface() [][3]vec3 {
+	var faces [][3]vec3
+	for _, c := range BuildDisphenoidCells() {
+		for _, f := range c.ExteriorFaces() {
+			var t [3]vec3
+			for i, v := range f {
+				t[i] = vec3{float64(v.X), float64(v.Y), float64(v.Z)}
+			}
+			faces = append(faces, t)
+		}
+	}
+	return faces
+}

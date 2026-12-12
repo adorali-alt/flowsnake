@@ -223,7 +223,20 @@ func main() {
 	opacity := flag.Float64("opacity", DefaultFaceStyle.Opacity, "faces and gosper3d models: face opacity, 0-1 (lower makes the ribbon easier to follow through itself)")
 	cycles := flag.Float64("cycles", DefaultFaceStyle.Cycles, "faces and gosper3d models: how many times the rainbow (red to violet) repeats along the curve")
 	lsysOut := flag.String("lsystem", "gosper_lsystem.txt", "cells -mirror and sierpinski: where to write the L-system rules")
+	solidOut := flag.String("solid", "", "also save Escher's solid's surface (the reference shape, same coordinates as every model) to this .glb")
 	flag.Parse()
+
+	if *solidOut != "" {
+		surf := EscherSurface()
+		gray := make([][3]float64, len(surf))
+		for i := range gray {
+			gray[i] = [3]float64{0.85, 0.85, 0.9}
+		}
+		if err := SaveFacesGLBColored(surf, gray, *solidOut); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("Saved", *solidOut)
+	}
 
 	var cells []Tetrahedron
 	var path []tetra3d.Vector3

@@ -42,15 +42,16 @@
     </select>
   </label>
   <button id="play" type="button">Trace</button>
+  <button id="solid" type="button" aria-pressed="true">Hide solid</button>
   <label class="trace">Path shown <input id="trace" type="range" min="0" max="1000" step="any" value="1000"></label>
 </div>
 <div id="stage">
-  <div id="hint">drag: rotate &nbsp; scroll: zoom &nbsp; space: spin on/off</div>
+  <div id="hint">drag: rotate &nbsp; scroll: zoom &nbsp; space: spin on/off &nbsp; S: solid on/off</div>
   <div id="status">loading model…</div>
 </div>
 <p class="note">125 pieces with an irrational twist, filling a space-tiling fractal island grown from Escher's solid; rainbow from start (red) to end (violet).
 The ribbon is the face model's technique applied to this curve: each piece contributes its triangle (entry, center, exit) and a bridge to the next piece's center, so every triangle shares an edge with the next and the band never crosses itself.
-Drag the slider or press Trace to draw the path from its start.
+Drag the slider or press Trace to draw the path from its start. The ghost shape is Escher's solid, the island's starting shape (about 84% overlap), shown so you can see how the curve sits in its host; toggle it with the Solid button or S.
 Make them with <code>./run gosper3d -twist venueB -render ribbon -level 1</code> (or <code>-level 2</code>, or the default faces view).</p>
 
 <script type="importmap">
@@ -137,11 +138,39 @@ function prepare(root) {
       vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false,
     });
   });
+  // No recentering: every model shares Escher's solid's coordinates (centered
+  // at the origin), so the curve stays put inside the ghost solid.
   const box = new THREE.Box3().setFromObject(root);
-  root.position.sub(box.getCenter(new THREE.Vector3()));
   root.userData.radius = box.getSize(new THREE.Vector3()).length() / 2;
   return root;
 }
+
+// Escher's solid as a ghost: a barely-there fill plus faint edges, faded in
+// and out with the Solid button (or the S key).
+const ghost = new THREE.Group();
+ghost.renderOrder = 1;
+const ghostFill = new THREE.MeshBasicMaterial({ color: 0xdcdce6, transparent: true, side: THREE.DoubleSide, depthWrite: false, opacity: 0 });
+const ghostEdge = new THREE.LineBasicMaterial({ color: 0xdcdce6, transparent: true, depthWrite: false, opacity: 0 });
+const GHOST_FILL = 0.05, GHOST_EDGE = 0.22;
+let ghostOn = true, ghostLevel = 0;
+loader.load('charts/escher_solid.glb', (gltf) => {
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    ghost.add(new THREE.Mesh(o.geometry, ghostFill));
+    ghost.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 1), ghostEdge));
+  });
+  scene.add(ghost);
+});
+const solidBtn = document.getElementById('solid');
+function toggleGhost() {
+  ghostOn = !ghostOn;
+  solidBtn.textContent = ghostOn ? 'Hide solid' : 'Show solid';
+  solidBtn.setAttribute('aria-pressed', String(ghostOn));
+}
+solidBtn.addEventListener('click', toggleGhost);
+window.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() === 's' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) toggleGhost();
+});
 
 function show(url) {
   status.textContent = 'loading model…';
@@ -178,6 +207,11 @@ show(modelSel.value);
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
+  // fade the ghost solid toward on/off over about half a second
+  ghostLevel = Math.max(0, Math.min(1, ghostLevel + (ghostOn ? 1 : -1) * dt * 2.5));
+  ghostFill.opacity = GHOST_FILL * ghostLevel;
+  ghostEdge.opacity = GHOST_EDGE * ghostLevel;
+  ghost.visible = ghostLevel > 0;
   if (playing) {
     // about 20 seconds from start to end
     trace.value = Math.min(1000, +trace.value + dt * 50);

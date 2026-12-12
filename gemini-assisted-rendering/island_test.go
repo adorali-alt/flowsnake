@@ -539,3 +539,26 @@ func TestIslandCurveRibbon(t *testing.T) {
 		}
 	}
 }
+
+// Escher's solid's surface is closed: 48 triangles, every edge shared by two.
+func TestEscherSurfaceClosed(t *testing.T) {
+	faces := EscherSurface()
+	if len(faces) != 48 {
+		t.Fatalf("%d surface triangles, want 48", len(faces))
+	}
+	edges := map[[2]vec3]int{}
+	for _, f := range faces {
+		for i := 0; i < 3; i++ {
+			a, b := f[i], f[(i+1)%3]
+			if b[0] < a[0] || (b[0] == a[0] && (b[1] < a[1] || (b[1] == a[1] && b[2] < a[2]))) {
+				a, b = b, a
+			}
+			edges[[2]vec3{a, b}]++
+		}
+	}
+	for e, n := range edges {
+		if n != 2 {
+			t.Fatalf("edge %v used %d times", e, n)
+		}
+	}
+}
