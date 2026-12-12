@@ -215,7 +215,7 @@ func main() {
 	level := flag.Int("level", 1, "cells -mirror, sierpinski, faces: rewrite the L-system this many times for the viewer and .glb (1 = the solved path)")
 	check := flag.Bool("check", false, "cells -mirror, sierpinski, faces: check levels 1..level for self-intersection")
 	noncrossing := flag.Bool("noncrossing", true, "sierpinski only: search for a top-level path whose drawn curve never crosses itself (pruned at levels 1-3, confirmed at level 4)")
-	render := flag.String("render", "faces", `faces and gosper3d models: "faces" draws one triangle per piece, "lines" the curve through piece centers; faces model also "junctions" (through junction-edge midpoints)`)
+	render := flag.String("render", "faces", `faces and gosper3d models: "faces" draws one triangle per piece, "lines" the curve through piece centers; gosper3d also "ribbon" (edge-continuous band through every piece); faces model also "junctions" (through junction-edge midpoints)`)
 	table := flag.Int("table", 0, "faces model: which rule table to use (index into the 46,656 OwnFace tables; see facecurve_score.go)")
 	twist := flag.String("twist", "120", `gosper3d only: "none", "120" or "90" (plain island, 27 pieces), or "venueB" (scale 5, irrational twist, 125 pieces)`)
 	islandName := flag.String("island", "venueB", `surface only: "plain" (27 pieces, the venue-A island) or "venueB" (125 pieces, irrational twist)`)
@@ -342,6 +342,9 @@ func runGosper3D(level int, twist string, check bool, lsysOut, render, out, pngO
 		fmt.Printf("Face view capped at level %d (%d^%d triangles); use -render lines for deeper levels\n", level, pieces, level+1)
 	}
 	faces := c.Faces(level)
+	if render == "ribbon" {
+		faces = c.Ribbon(level)
+	}
 	if err := SaveFacesGLB(faces, style, out); err != nil {
 		log.Fatal(err)
 	}

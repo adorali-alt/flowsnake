@@ -502,3 +502,40 @@ func TestIslandSurface(t *testing.T) {
 		t.Error("slice grid")
 	}
 }
+
+// The ribbon is edge-continuous: each triangle shares two vertices with the
+// next, and no triangle repeats.
+func TestIslandCurveRibbon(t *testing.T) {
+	c, _, err := VenueBCurve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k := 1; k <= 2; k++ {
+		r := c.Ribbon(k)
+		n := len(c.CenterPoints(k))
+		if len(r) != 2*n-1 {
+			t.Fatalf("level %d: %d triangles, want %d", k, len(r), 2*n-1)
+		}
+		seen := map[[3]vec3]bool{}
+		for i, f := range r {
+			if seen[f] {
+				t.Fatalf("level %d: triangle %d repeats", k, i)
+			}
+			seen[f] = true
+			if i == 0 {
+				continue
+			}
+			shared := 0
+			for _, a := range r[i-1] {
+				for _, b := range f {
+					if a == b {
+						shared++
+					}
+				}
+			}
+			if shared != 2 {
+				t.Fatalf("level %d: triangles %d and %d share %d vertices", k, i-1, i, shared)
+			}
+		}
+	}
+}

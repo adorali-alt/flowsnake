@@ -996,3 +996,21 @@ func (c *IslandCurve) Faces(k int) [][3]vec3 {
 	}
 	return faces
 }
+
+// Ribbon is the edge-continuous version of Faces, like the face model's
+// strip: each piece's triangle (entry, center, exit) is followed by a bridge
+// triangle (center, exit, next center), so every triangle shares an edge with
+// the next and the whole curve reads as one unbroken band (2n-1 triangles for
+// n pieces).
+func (c *IslandCurve) Ribbon(k int) [][3]vec3 {
+	j := c.Points(k)
+	ctr := c.CenterPoints(k)
+	faces := make([][3]vec3, 0, 2*len(ctr)-1)
+	for i := range ctr {
+		faces = append(faces, [3]vec3{asVec3(j[i]), asVec3(ctr[i]), asVec3(j[i+1])})
+		if i+1 < len(ctr) {
+			faces = append(faces, [3]vec3{asVec3(ctr[i]), asVec3(j[i+1]), asVec3(ctr[i+1])})
+		}
+	}
+	return faces
+}

@@ -58,7 +58,7 @@ Add these after the command. They override the command's defaults.
 | Flag | Meaning |
 |---|---|
 | `-level N` | Refinement level. Level 3 is a good start; 5 gets slow in the viewer. |
-| `-render faces\|lines\|junctions` | `faces` only: triangles, a line through cell centers, or a line through junction edges. |
+| `-render faces\|lines\|junctions\|ribbon` | `faces` and `gosper3d`: triangles or a line through cell/piece centers; `faces` also a line through junction edges; `gosper3d` also `ribbon`, one edge-continuous band through every piece (each piece's triangle plus a bridge to the next). |
 | `-opacity X` | `faces` only: triangle opacity from 0 to 1 (default 0.35). |
 | `-cycles N` | `faces` only: repeat the rainbow N times along the curve. |
 | `-table N` | `faces` only: which rule table to use (0 by default; 1262 ranks most regular). |
