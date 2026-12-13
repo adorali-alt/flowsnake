@@ -590,3 +590,27 @@ func TestVenueBHostCells(t *testing.T) {
 		t.Fatalf("empty host: %d fill, %d edges", len(fill), len(edges))
 	}
 }
+
+// The venue B center path keeps clear of itself, so its pipe never touches
+// itself; the clearance shrinks by the scale (5) per level.
+func TestVenueBPipeClearance(t *testing.T) {
+	c, _, err := VenueBCurve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prev float64
+	for k := 1; k <= 2; k++ {
+		var pts []vec3
+		for _, p := range c.CenterPoints(k) {
+			pts = append(pts, asVec3(p))
+		}
+		cl := PathClearance(pts)
+		if cl <= 0 {
+			t.Fatalf("level %d: center path touches itself", k)
+		}
+		if k > 1 && math.Abs(prev/cl-5) > 1e-6 {
+			t.Errorf("level %d: clearance %v, level %d: %v (want ratio 5)", k, cl, k-1, prev)
+		}
+		prev = cl
+	}
+}

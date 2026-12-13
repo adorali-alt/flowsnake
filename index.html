@@ -31,6 +31,9 @@
     level 2 <a href="charts/faces_l2.glb">.glb</a> (<a href="charts/faces_l2_host.glb">host</a>);
     level 3 <a href="charts/faces_l3.glb">.glb</a> (<a href="charts/faces_l3_host.glb">host</a>)</li>
   <li>Venue B Gosper-type curve, host (125 small copies of Escher's solid): <a href="charts/gosper3d_venueB_host.glb">.glb</a></li>
+  <li>Venue B pipe (a tube along the path through piece centers):
+    level 1 <a href="charts/gosper3d_venueB_l1_pipe.json">path</a>;
+    level 2 <a href="charts/gosper3d_venueB_l2_pipe.json">path</a></li>
   <li>Venue B ribbon (one edge-continuous band through every piece):
     level 1 <a href="charts/gosper3d_venueB_ribbon_l1.png">image</a>, <a href="charts/gosper3d_venueB_ribbon_l1.glb">.glb</a>;
     level 2 <a href="charts/gosper3d_venueB_ribbon_l2.glb">.glb</a></li>
@@ -49,7 +52,9 @@
         <option value="charts/faces_l3.glb" data-host="charts/faces_l3_host.glb">Face model, level 3 (3,072 cells)</option>
       </optgroup>
       <optgroup label="Venue B: Gosper-type curve on its island">
-        <option value="charts/gosper3d_venueB_ribbon_l1.glb" data-host="charts/gosper3d_venueB_host.glb" selected>Venue B ribbon, level 1 (125 pieces)</option>
+        <option value="charts/gosper3d_venueB_l1_pipe.json" data-host="charts/gosper3d_venueB_host.glb" selected>Venue B pipe, level 1 (125 pieces)</option>
+        <option value="charts/gosper3d_venueB_l2_pipe.json" data-host="charts/gosper3d_venueB_host.glb">Venue B pipe, level 2 (15,625 pieces)</option>
+        <option value="charts/gosper3d_venueB_ribbon_l1.glb" data-host="charts/gosper3d_venueB_host.glb">Venue B ribbon, level 1 (125 pieces)</option>
         <option value="charts/gosper3d_venueB_ribbon_l2.glb" data-host="charts/gosper3d_venueB_host.glb">Venue B ribbon, level 2 (15,625 pieces)</option>
         <option value="charts/gosper3d_venueB_faces_l1.glb" data-host="charts/gosper3d_venueB_host.glb">Venue B faces, level 1</option>
         <option value="charts/gosper3d_venueB.glb" data-host="charts/gosper3d_venueB_host.glb">Venue B faces, level 2</option>
@@ -66,7 +71,7 @@
 </div>
 <p class="note">Each curve is drawn inside its <em>host</em>, the cells its pieces fill, as a faint ghost (toggle with the Host button or H). Rainbow runs from start (red) to end (violet); drag the slider or press Trace to draw the path from its start.</p>
 <p class="note"><strong>Face model</strong> (<code>./run faces</code>): a path through the 48 tetrahedra (disphenoids) that make up Escher's solid, each split 8 ways per level. Every cell contributes one of its own faces, and consecutive faces share an edge; the ghost shows every cell, so each triangle sits on a face of a ghost tetrahedron.</p>
-<p class="note"><strong>Venue B</strong> (<code>./run gosper3d -twist venueB</code>): the 3D Gosper analog, 125 pieces with an irrational 53.13° twist. Like the 2D flowsnake, whose 7 segments sit in a flower of 7 small hexagons turned 19.1° from the big one, its level-1 pieces sit in 125 small copies of Escher's solid, shrunk by 5 and turned 53.13°; each piece enters and leaves at tips of its own copy. That flower of copies is the ghost here, for both levels (at level 2 each copy holds 125 smaller pieces). The ribbon gives each piece its triangle (entry, center, exit) plus a bridge to the next piece's center, so the band is edge-continuous and never crosses itself (<code>-render ribbon</code>).</p>
+<p class="note"><strong>Venue B</strong> (<code>./run gosper3d -twist venueB</code>): the 3D Gosper analog, 125 pieces with an irrational 53.13° twist. Like the 2D flowsnake, whose 7 segments sit in a flower of 7 small hexagons turned 19.1° from the big one, its level-1 pieces sit in 125 small copies of Escher's solid, shrunk by 5 and turned 53.13°; each piece enters and leaves at tips of its own copy. That flower of copies is the ghost here, for both levels (at level 2 each copy holds 125 smaller pieces). The pipe is a lit tube through the pieces' centers in order (<code>-pipe FILE</code>): it reads from any angle and is as thick as it can be without touching itself. The ribbon gives each piece its triangle (entry, center, exit) plus a bridge to the next piece's center, so the band is edge-continuous and never crosses itself (<code>-render ribbon</code>).</p>
 
 <script type="importmap">
 { "imports": {
@@ -117,11 +122,10 @@ resize();
 
 // Triangles are stored in curve order, three vertices each, so drawing the
 // first n triangles shows the path from its start.
-let meshes = [];
-let triangles = 0;
+// Each model's root carries setProgress(f): ribbons and faces draw the first
+// part of their triangles, pipes the first part of their segments.
 function applyTrace() {
-  const n = Math.round(triangles * trace.value / 1000);
-  for (const m of meshes) m.geometry.setDrawRange(0, 3 * n);
+  if (current) current.userData.setProgress(trace.value / 1000);
 }
 trace.addEventListener('input', () => { playing = false; playBtn.textContent = 'Trace'; applyTrace(); });
 
@@ -154,10 +158,68 @@ function prepare(root) {
   });
   // No recentering: every model and host shares Escher's solid's coordinates
   // (centered at the origin), so the curve stays put inside its ghost host.
+  const meshes = [];
+  let triangles = 0;
+  root.traverse((o) => { if (o.isMesh) { meshes.push(o); triangles = Math.max(triangles, o.geometry.getAttribute('position').count / 3); } });
+  root.userData.setProgress = (f) => {
+    const n = Math.round(triangles * f);
+    for (const m of meshes) m.geometry.setDrawRange(0, 3 * n);
+  };
   const box = new THREE.Box3().setFromObject(root);
   root.userData.radius = box.getSize(new THREE.Vector3()).length() / 2;
   return root;
 }
+
+// Pipe: the curve's center path as a lit tube, a cylinder per step and a ball
+// at every joint, rainbow from start to end. The radius comes with the path:
+// 40% of its clearance (closest approach of non-neighboring steps), drawn at
+// three quarters of that, so the tube never touches itself.
+function hsv(h, s, v) {
+  const c = v * s, hp = h / 60, x = c * (1 - Math.abs((hp % 2) - 1)), m = v - c;
+  const [r, g, b] = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.min(5, Math.floor(hp))];
+  return new THREE.Color().setRGB(r + m, g + m, b + m, THREE.SRGBColorSpace);
+}
+const pipeMaterial = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.05 });
+function buildPipe(data) {
+  const pts = data.points.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+  const r = data.radius * 0.75;
+  const dense = pts.length > 2000;
+  const segs = pts.length - 1;
+  const tube = new THREE.InstancedMesh(new THREE.CylinderGeometry(r, r, 1, dense ? 8 : 16, 1, true), pipeMaterial, segs);
+  const balls = new THREE.InstancedMesh(new THREE.SphereGeometry(r, dense ? 8 : 16, dense ? 6 : 12), pipeMaterial, pts.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  const dir = new THREE.Vector3(), mid = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  for (let i = 0; i < segs; i++) {
+    dir.subVectors(pts[i + 1], pts[i]);
+    const len = dir.length();
+    q.setFromUnitVectors(up, dir.normalize());
+    mid.addVectors(pts[i], pts[i + 1]).multiplyScalar(0.5);
+    tube.setMatrixAt(i, m.compose(mid, q, new THREE.Vector3(1, len, 1)));
+    tube.setColorAt(i, hsv(280 * (i + 0.5) / segs, 0.85, 1));
+  }
+  for (let i = 0; i < pts.length; i++) {
+    balls.setMatrixAt(i, m.compose(pts[i], new THREE.Quaternion(), one));
+    balls.setColorAt(i, hsv(280 * i / (pts.length - 1), 0.85, 1));
+  }
+  const root = new THREE.Group();
+  root.add(tube, balls);
+  root.userData.setProgress = (f) => {
+    const n = Math.round(segs * f);
+    tube.count = n;
+    balls.count = n + 1;
+  };
+  const box = new THREE.Box3().setFromPoints(pts);
+  root.userData.radius = box.getSize(new THREE.Vector3()).length() / 2;
+  return root;
+}
+
+// Lights for the pipe (the other models are unlit): a soft fill plus a key
+// light that follows the camera.
+scene.add(new THREE.HemisphereLight(0xffffff, 0x303040, 1.1));
+const key = new THREE.DirectionalLight(0xffffff, 1.6);
+key.position.set(1, 1.5, 2);
+camera.add(key);
+scene.add(camera);
 
 // The curve's host as a ghost: a barely-there fill (the host's outer surface)
 // plus faint edges of every cell, faded in and out with the Host button or H.
@@ -213,9 +275,6 @@ function show(url) {
     if (current) scene.remove(current);
     current = root;
     scene.add(root);
-    meshes = [];
-    triangles = 0;
-    root.traverse((o) => { if (o.isMesh) { meshes.push(o); triangles = Math.max(triangles, o.geometry.getAttribute('position').count / 3); } });
     if (!framed) {
       const r = root.userData.radius;
       camera.position.set(0, 0, r * 2.6);
@@ -227,6 +286,18 @@ function show(url) {
     status.textContent = '';
   };
   if (cache.has(url)) return done(cache.get(url));
+  const failed = (err) => {
+    status.textContent = 'could not load the model';
+    console.error(err);
+  };
+  if (url.endsWith('.json')) {
+    fetch(url).then((r) => r.json()).then((data) => {
+      const root = buildPipe(data);
+      cache.set(url, root);
+      if (modelSel.value === url) done(root);
+    }).catch(failed);
+    return;
+  }
   loader.load(url, (gltf) => {
     const root = prepare(gltf.scene);
     cache.set(url, root);

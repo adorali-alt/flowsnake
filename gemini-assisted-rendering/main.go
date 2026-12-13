@@ -223,6 +223,7 @@ func main() {
 	opacity := flag.Float64("opacity", DefaultFaceStyle.Opacity, "faces and gosper3d models: face opacity, 0-1 (lower makes the ribbon easier to follow through itself)")
 	cycles := flag.Float64("cycles", DefaultFaceStyle.Cycles, "faces and gosper3d models: how many times the rainbow (red to violet) repeats along the curve")
 	lsysOut := flag.String("lsystem", "gosper_lsystem.txt", "cells -mirror and sierpinski: where to write the L-system rules")
+	pipeOut := flag.String("pipe", "", "faces, gosper3d: also save the center path (and a safe tube radius) as JSON for the web viewer's pipe")
 	ghostOut := flag.String("ghost", "", "faces, gosper3d: also save the curve's host (fill + every cell's edges) to this .glb: the face model's cells at its level, or an island curve's level-1 copies of Escher's solid")
 	solidOut := flag.String("solid", "", "also save Escher's solid's surface (the reference shape, same coordinates as every model) to this .glb")
 	flag.Parse()
@@ -247,7 +248,7 @@ func main() {
 	switch *model {
 	case "gosper3d":
 		style = FaceStyle{Opacity: math.Max(0, math.Min(1, *opacity)), Cycles: *cycles}
-		cells, path, faces = runGosper3D(*level, *twist, *check, *lsysOut, *render, *out, *pngOut, *ghostOut, style)
+		cells, path, faces = runGosper3D(*level, *twist, *check, *lsysOut, *render, *out, *pngOut, *ghostOut, *pipeOut, style)
 	case "surface":
 		faces, faceColors = runSurface(*islandName, *level, filepath.Dir(*out))
 		cells = BuildDisphenoidCells()
@@ -257,7 +258,7 @@ func main() {
 		return
 	case "faces":
 		style = FaceStyle{Opacity: math.Max(0, math.Min(1, *opacity)), Cycles: *cycles}
-		cells, path, faces = runFaces(*level, *render, *check, *out, *ghostOut, style, *table)
+		cells, path, faces = runFaces(*level, *render, *check, *out, *ghostOut, *pipeOut, style, *table)
 	case "flags":
 		cells, path = runFlags()
 	case "sierpinski":
@@ -311,7 +312,7 @@ func main() {
 // runGosper3D finds the venue-A curve (GOSPER_ISLAND_PLAN.md), writes its
 // L-system, and returns its center drawing at the given level, shown inside
 // Escher's solid for reference.
-func runGosper3D(level int, twist string, check bool, lsysOut, render, out, pngOut, ghostOut string, style FaceStyle) ([]Tetrahedron, []tetra3d.Vector3, [][3]vec3) {
+func runGosper3D(level int, twist string, check bool, lsysOut, render, out, pngOut, ghostOut, pipeOut string, style FaceStyle) ([]Tetrahedron, []tetra3d.Vector3, [][3]vec3) {
 	if level < 1 {
 		level = 3
 	}
@@ -340,6 +341,15 @@ func runGosper3D(level int, twist string, check bool, lsysOut, render, out, pngO
 	if ghostOut != "" {
 		fill, edges := c.Host(1)
 		saveGhost(fill, edges, ghostOut)
+	}
+	if pipeOut != "" {
+		var pts []vec3
+		for _, p := range c.CenterPoints(level) {
+			pts = append(pts, asVec3(p))
+		}
+		if err := SavePipeJSON(pts, pipeOut); err != nil {
+			log.Fatal(err)
+		}
 	}
 	cells := BuildDisphenoidCells()
 
@@ -486,7 +496,7 @@ func runIslands(level int, outDir string) {
 // runFaces solves the face curve (OwnFace rule, deterministic) and renders it
 // at a level (level n = n-1 rounds of 8-way splitting) as triangles or as the
 // junction-midpoint line.
-func runFaces(level int, render string, check bool, out, ghostOut string, style FaceStyle, table int) ([]Tetrahedron, []tetra3d.Vector3, [][3]vec3) {
+func runFaces(level int, render string, check bool, out, ghostOut, pipeOut string, style FaceStyle, table int) ([]Tetrahedron, []tetra3d.Vector3, [][3]vec3) {
 	base := BuildOwnFaceScheme()
 	fs := base.RuleTable().Apply(base, table)
 	t0 := time.Now()
@@ -506,6 +516,11 @@ func runFaces(level int, render string, check bool, out, ghostOut string, style 
 	if ghostOut != "" {
 		fill, edges := FaceHost(states)
 		saveGhost(fill, edges, ghostOut)
+	}
+	if pipeOut != "" {
+		if err := SavePipeJSON(FaceCurveCenters(states), pipeOut); err != nil {
+			log.Fatal(err)
+		}
 	}
 	var faces [][3]vec3
 	for _, s := range states {
