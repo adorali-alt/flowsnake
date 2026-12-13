@@ -66,7 +66,7 @@ Add these after the command. They override the command's defaults.
 | `-png FILE` | Also save a snapshot of the line view as an image (for `faces`, add `-render lines`). |
 | `-headless` | Compute and export without opening a window. |
 | `-ghost FILE` | `faces` and `gosper3d`: also save the curve's host as a `.glb` (outer surface plus every cell's edges): the face model's tetrahedra at its level, or the island curve's 125 (or 27) level-1 copies of Escher's solid. |
-| `-pipe FILE` | `faces` and `gosper3d`: also save the center path as JSON with a safe tube radius (40% of its clearance), for the web viewer's pipe. The face model's center path crosses itself, so its clearance is 0. |
+| `-pipe FILE` | `faces` and `gosper3d`: also save the center path as JSON with a safe tube radius (40% of its clearance), for the web viewer's pipe; `gosper3d` also writes `<name>_pieces.json`, the 125 piece maps the viewer uses to draw any piece at the next level. The face model's center path crosses itself, so its clearance is 0. |
 | `-solid FILE` | Also save Escher's solid's surface (48 triangles, same coordinates as every model) as a `.glb`. |
 
 ### Without the runner

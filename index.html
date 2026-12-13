@@ -19,6 +19,7 @@
   .controls input[type=range] { flex: 1; min-width: 10rem; }
   .trace { flex: 1 1 100%; }
   select, button { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0.2rem 0.6rem; }
+  [hidden] { display: none !important; }
   .note { color: var(--muted); font-size: 0.9rem; }
 </style>
 </head>
@@ -54,6 +55,7 @@
       <optgroup label="Venue B: Gosper-type curve on its island">
         <option value="charts/gosper3d_venueB_l1_pipe.json" data-host="charts/gosper3d_venueB_host.glb" selected>Venue B pipe, level 1 (125 pieces)</option>
         <option value="charts/gosper3d_venueB_l2_pipe.json" data-host="charts/gosper3d_venueB_host.glb">Venue B pipe, level 2 (15,625 pieces)</option>
+        <option value="zoom" data-host="charts/gosper3d_venueB_host.glb">Venue B pipe, level 3: zoom into one piece</option>
         <option value="charts/gosper3d_venueB_ribbon_l1.glb" data-host="charts/gosper3d_venueB_host.glb">Venue B ribbon, level 1 (125 pieces)</option>
         <option value="charts/gosper3d_venueB_ribbon_l2.glb" data-host="charts/gosper3d_venueB_host.glb">Venue B ribbon, level 2 (15,625 pieces)</option>
         <option value="charts/gosper3d_venueB_faces_l1.glb" data-host="charts/gosper3d_venueB_host.glb">Venue B faces, level 1</option>
@@ -63,15 +65,21 @@
   </label>
   <button id="play" type="button">Trace</button>
   <button id="solid" type="button" aria-pressed="true">Hide host</button>
+  <div id="zoomControls" class="controls" hidden style="flex: 1 1 100%; margin: 0;">
+    <button id="prevPiece" type="button" aria-label="Previous piece">◀</button>
+    <label class="trace" style="flex: 1;">Piece <input id="piece" type="range" min="1" max="125" step="1" value="1"></label>
+    <button id="nextPiece" type="button" aria-label="Next piece">▶</button>
+    <span id="pieceLabel" class="note"></span>
+  </div>
   <label class="trace">Path shown <input id="trace" type="range" min="0" max="1000" step="any" value="1000"></label>
 </div>
 <div id="stage">
-  <div id="hint">drag: rotate &nbsp; scroll: zoom &nbsp; space: spin on/off &nbsp; H: host on/off</div>
+  <div id="hint">drag: rotate &nbsp; scroll: zoom &nbsp; space: spin on/off &nbsp; H: host on/off &nbsp; ←/→: piece (zoom)</div>
   <div id="status">loading model…</div>
 </div>
 <p class="note">Each curve is drawn inside its <em>host</em>, the cells its pieces fill, as a faint ghost (toggle with the Host button or H). Rainbow runs from start (red) to end (violet); drag the slider or press Trace to draw the path from its start.</p>
 <p class="note"><strong>Face model</strong> (<code>./run faces</code>): a path through the 48 tetrahedra (disphenoids) that make up Escher's solid, each split 8 ways per level. Every cell contributes one of its own faces, and consecutive faces share an edge; the ghost shows every cell, so each triangle sits on a face of a ghost tetrahedron.</p>
-<p class="note"><strong>Venue B</strong> (<code>./run gosper3d -twist venueB</code>): the 3D Gosper analog, 125 pieces with an irrational 53.13° twist. Like the 2D flowsnake, whose 7 segments sit in a flower of 7 small hexagons turned 19.1° from the big one, its level-1 pieces sit in 125 small copies of Escher's solid, shrunk by 5 and turned 53.13°; each piece enters and leaves at tips of its own copy. That flower of copies is the ghost here, for both levels (at level 2 each copy holds 125 smaller pieces). The pipe is a lit tube through the pieces' centers in order (<code>-pipe FILE</code>): it reads from any angle and is as thick as it can be without touching itself. The ribbon gives each piece its triangle (entry, center, exit) plus a bridge to the next piece's center, so the band is edge-continuous and never crosses itself (<code>-render ribbon</code>).</p>
+<p class="note"><strong>Venue B</strong> (<code>./run gosper3d -twist venueB</code>): the 3D Gosper analog, 125 pieces with an irrational 53.13° twist. Like the 2D flowsnake, whose 7 segments sit in a flower of 7 small hexagons turned 19.1° from the big one, its level-1 pieces sit in 125 small copies of Escher's solid, shrunk by 5 and turned 53.13°; each piece enters and leaves at tips of its own copy. That flower of copies is the ghost here, for both levels (at level 2 each copy holds 125 smaller pieces). The level-3 zoom shows one of the 125 level-1 pieces at level 3 (15,625 steps), in place inside its own host: by self-similarity it is the whole level-2 curve shrunk by 5 and turned (mirrored for some pieces, run backwards for 60). Its rainbow runs from that piece's entry (red) to its exit (violet); step through the pieces to follow the curve. The pipe is a lit tube through the pieces' centers in order (<code>-pipe FILE</code>): it reads from any angle and is as thick as it can be without touching itself. The ribbon gives each piece its triangle (entry, center, exit) plus a bridge to the next piece's center, so the band is edge-continuous and never crosses itself (<code>-render ribbon</code>).</p>
 
 <script type="importmap">
 { "imports": {
@@ -139,7 +147,6 @@ playBtn.addEventListener('click', () => {
 const loader = new GLTFLoader();
 const cache = new Map();
 let current = null;
-let framed = false;
 
 function prepare(root) {
   root.traverse((o) => {
@@ -179,9 +186,11 @@ function hsv(h, s, v) {
   const [r, g, b] = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.min(5, Math.floor(hp))];
   return new THREE.Color().setRGB(r + m, g + m, b + m, THREE.SRGBColorSpace);
 }
-const pipeMaterial = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.05 });
-function buildPipe(data) {
+// double-sided: the level-3 zoom mirrors some pieces
+const pipeMaterial = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.05, side: THREE.DoubleSide });
+function buildPipe(data, reversed = false) {
   const pts = data.points.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+  if (reversed) pts.reverse();
   const r = data.radius * 0.75;
   const dense = pts.length > 2000;
   const segs = pts.length - 1;
@@ -210,6 +219,7 @@ function buildPipe(data) {
   };
   const box = new THREE.Box3().setFromPoints(pts);
   root.userData.radius = box.getSize(new THREE.Vector3()).length() / 2;
+  root.userData.center = box.getCenter(new THREE.Vector3());
   return root;
 }
 
@@ -225,6 +235,7 @@ scene.add(camera);
 // plus faint edges of every cell, faded in and out with the Host button or H.
 // Each model names its host file; denser hosts get fainter edges.
 const ghost = new THREE.Group();
+ghost.matrixAutoUpdate = false; // the level-3 zoom maps the host onto one piece
 scene.add(ghost);
 const ghostFill = new THREE.MeshBasicMaterial({ color: 0xdcdce6, transparent: true, side: THREE.DoubleSide, depthWrite: false, opacity: 0 });
 const ghostEdge = new THREE.LineBasicMaterial({ color: 0xdcdce6, transparent: true, depthWrite: false, opacity: 0 });
@@ -269,22 +280,102 @@ window.addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'h' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) toggleGhost();
 });
 
+// Point the camera at center from distance r*2.6, keeping its direction.
+function frame(center, r) {
+  const dir = camera.position.clone().sub(controls.target);
+  if (dir.lengthSq() < 1e-12) dir.set(0, 0, 1);
+  controls.target.copy(center);
+  camera.position.copy(center).add(dir.setLength(r * 2.6));
+  controls.minDistance = r * 0.3;
+  controls.maxDistance = r * 8;
+}
+
+// Level-3 zoom: piece i's level-3 path is its map applied to the level-2 path
+// (reversed when the piece runs backwards), so the page draws the level-2
+// pipe under each piece's map, and maps the host the same way.
+const zoomRoot = new THREE.Group();
+zoomRoot.matrixAutoUpdate = false;
+let zoom = null; // { maps, variants: [forward, reversed], center, radius }
+let zoomPiece = 0;
+const zoomControls = document.getElementById('zoomControls');
+const pieceInput = document.getElementById('piece');
+const pieceLabel = document.getElementById('pieceLabel');
+async function loadZoom() {
+  if (zoom) return zoom;
+  const [path, maps] = await Promise.all([
+    fetch('charts/gosper3d_venueB_l2_pipe.json').then((r) => r.json()),
+    fetch('charts/gosper3d_venueB_l2_pipe_pieces.json').then((r) => r.json()),
+  ]);
+  const variants = [buildPipe(path, false), buildPipe(path, true)];
+  zoom = { maps: maps.pieces, variants, center: variants[0].userData.center, radius: variants[0].userData.radius };
+  zoomRoot.userData.setProgress = (f) => { for (const v of variants) v.userData.setProgress(f); };
+  return zoom;
+}
+function pieceMatrix(pm) {
+  const m = pm.m, t = pm.t;
+  return new THREE.Matrix4().set(
+    m[0][0], m[0][1], m[0][2], t[0],
+    m[1][0], m[1][1], m[1][2], t[1],
+    m[2][0], m[2][1], m[2][2], t[2],
+    0, 0, 0, 1);
+}
+function setPiece(i, refit) {
+  zoomPiece = Math.max(0, Math.min(zoom.maps.length - 1, i));
+  const pm = zoom.maps[zoomPiece];
+  const M = pieceMatrix(pm);
+  zoomRoot.clear();
+  zoomRoot.add(zoom.variants[pm.rev ? 1 : 0]);
+  zoomRoot.matrix.copy(M);
+  zoomRoot.matrixWorldNeedsUpdate = true;
+  ghost.matrix.copy(M);
+  ghost.matrixWorldNeedsUpdate = true;
+  const center = zoom.center.clone().applyMatrix4(M);
+  const r = zoom.radius * Math.cbrt(Math.abs(M.determinant()));
+  if (refit) {
+    frame(center, r);
+  } else {
+    camera.position.add(center.clone().sub(controls.target));
+    controls.target.copy(center);
+  }
+  pieceInput.value = zoomPiece + 1;
+  pieceLabel.textContent = `piece ${zoomPiece + 1} of ${zoom.maps.length}` + (pm.rev ? ' (runs backwards)' : '');
+}
+pieceInput.addEventListener('input', () => setPiece(+pieceInput.value - 1, false));
+document.getElementById('prevPiece').addEventListener('click', () => zoom && setPiece(zoomPiece - 1, false));
+document.getElementById('nextPiece').addEventListener('click', () => zoom && setPiece(zoomPiece + 1, false));
+window.addEventListener('keydown', (e) => {
+  if (modelSel.value !== 'zoom' || !zoom || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  if (e.key === 'ArrowLeft') setPiece(zoomPiece - 1, false);
+  if (e.key === 'ArrowRight') setPiece(zoomPiece + 1, false);
+});
+
+let mode = null; // 'zoom' or 'whole': refit the camera when it changes
 function show(url) {
   status.textContent = 'loading model…';
   const done = (root) => {
     if (current) scene.remove(current);
     current = root;
     scene.add(root);
-    if (!framed) {
-      const r = root.userData.radius;
-      camera.position.set(0, 0, r * 2.6);
-      controls.minDistance = r * 0.3;
-      controls.maxDistance = r * 8;
-      framed = true;
+    const next = url === 'zoom' ? 'zoom' : 'whole';
+    if (next === 'zoom') {
+      setPiece(zoomPiece, mode !== 'zoom');
+    } else {
+      ghost.matrix.identity();
+      ghost.matrixWorldNeedsUpdate = true;
+      if (mode !== 'whole') frame(new THREE.Vector3(), root.userData.radius);
     }
+    mode = next;
+    zoomControls.hidden = next !== 'zoom';
     applyTrace();
     status.textContent = '';
   };
+  if (url === 'zoom') {
+    loadZoom().then(() => { if (modelSel.value === 'zoom') done(zoomRoot); }).catch((err) => {
+      status.textContent = 'could not load the model';
+      console.error(err);
+    });
+    return;
+  }
   if (cache.has(url)) return done(cache.get(url));
   const failed = (err) => {
     status.textContent = 'could not load the model';

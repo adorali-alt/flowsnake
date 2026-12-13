@@ -99,3 +99,58 @@ func SavePipeJSON(pts []vec3, filename string) error {
 	fmt.Printf("Saved %s (pipe: %d points, clearance %.4f, radius %.4f)\n", filename, len(pts), cl, 0.4*cl)
 	return nil
 }
+
+// PieceMap is the similarity taking the whole curve onto one level-1 piece:
+// x -> M x + T, traversed backwards when Rev. A piece's level-k path is its
+// map applied to the whole level-(k-1) path (reversed when Rev).
+type PieceMap struct {
+	M   [3][3]float64 `json:"m"`
+	T   [3]float64    `json:"t"`
+	Rev bool          `json:"rev"`
+}
+
+func (c *IslandCurve) PieceMaps() []PieceMap {
+	var out []PieceMap
+	for _, pc := range c.Pieces {
+		s := c.Syms[pc.Sym]
+		var pm PieceMap
+		for i := 0; i < 3; i++ {
+			for j := 0; j < 3; j++ {
+				for k := 0; k < 3; k++ {
+					pm.M[i][j] += c.Tile.acInv[i][k] * s[k][j]
+				}
+			}
+		}
+		t := matVecF(c.Tile.acInv, c.Tile.cart(pc.Vec[:c.Tile.n]))
+		pm.T = [3]float64{t[0], t[1], t[2]}
+		pm.Rev = pc.Rev
+		out = append(out, pm)
+	}
+	return out
+}
+
+func (pm PieceMap) Apply(x vec3) vec3 {
+	var y vec3
+	for i := 0; i < 3; i++ {
+		y[i] = pm.T[i]
+		for j := 0; j < 3; j++ {
+			y[i] += pm.M[i][j] * x[j]
+		}
+	}
+	return y
+}
+
+// SavePieceMapsJSON writes the piece maps for the web viewer's zoom view.
+func SavePieceMapsJSON(c *IslandCurve, filename string) error {
+	b, err := json.Marshal(struct {
+		Pieces []PieceMap `json:"pieces"`
+	}{c.PieceMaps()})
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filename, b, 0o644); err != nil {
+		return err
+	}
+	fmt.Printf("Saved %s (%d piece maps)\n", filename, len(c.Pieces))
+	return nil
+}

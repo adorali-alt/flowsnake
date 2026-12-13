@@ -614,3 +614,29 @@ func TestVenueBPipeClearance(t *testing.T) {
 		prev = cl
 	}
 }
+
+// Self-similarity used by the viewer's level-3 zoom: piece i's level-3 path
+// is its map applied to the level-2 path (reversed when the piece runs
+// backwards).
+func TestVenueBPieceMaps(t *testing.T) {
+	c, _, err := VenueBCurve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l2 := c.CenterPoints(2)
+	l3 := c.CenterPoints(3)
+	n := len(l2)
+	maps := c.PieceMaps()
+	for _, i := range []int{0, 1, 7, 62, 124} {
+		for j := 0; j < n; j += 97 {
+			src := l2[j]
+			if maps[i].Rev {
+				src = l2[n-1-j]
+			}
+			got, want := maps[i].Apply(asVec3(src)), asVec3(l3[i*n+j])
+			if math.Abs(got[0]-want[0])+math.Abs(got[1]-want[1])+math.Abs(got[2]-want[2]) > 1e-9 {
+				t.Fatalf("piece %d point %d: map gives %v, level 3 has %v", i, j, got, want)
+			}
+		}
+	}
+}

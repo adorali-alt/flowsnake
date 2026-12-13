@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -348,6 +349,9 @@ func runGosper3D(level int, twist string, check bool, lsysOut, render, out, pngO
 			pts = append(pts, asVec3(p))
 		}
 		if err := SavePipeJSON(pts, pipeOut); err != nil {
+			log.Fatal(err)
+		}
+		if err := SavePieceMapsJSON(c, strings.TrimSuffix(pipeOut, ".json")+"_pieces.json"); err != nil {
 			log.Fatal(err)
 		}
 	}
